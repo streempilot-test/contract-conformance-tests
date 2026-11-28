@@ -13,10 +13,10 @@ jobs:
         run: |
           set -euo pipefail
           git init source
-          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 12148158a0408ba36595edc0e7bdf9d8b9c44f10
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git cde0ff34ddcbaf8b4b3d071acaa2ec1dfe5e0349
           git -C source checkout --detach FETCH_HEAD
-          test "$(git -C source rev-parse HEAD)" = 12148158a0408ba36595edc0e7bdf9d8b9c44f10
-          test "$(git -C source write-tree)" = d114dce3825b3c2f361c6e9c0bcbb250e51549d6
+          test "$(git -C source rev-parse HEAD)" = cde0ff34ddcbaf8b4b3d071acaa2ec1dfe5e0349
+          test "$(git -C source write-tree)" = 3289bdc42dae26af5c60866944da92df83413f3b
           test -z "$(git -C source status --porcelain)"
       - name: Actual Wasm guests and frontend regression
         working-directory: source
