@@ -1,0 +1,26 @@
+name: Cranelift conditional return exact native execution
+on:
+  push:
+    branches: [ci/atto-cranelift-cond-c002f97f]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Verify exact public native source tree
+        run: |
+          set -euo pipefail
+          git init compiler
+          git -C compiler -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git c002f97f9688a5057316e5b3e6189e3cd92c3504
+          git -C compiler checkout --detach FETCH_HEAD
+          test "$(git -C compiler rev-parse HEAD)" = c002f97f9688a5057316e5b3e6189e3cd92c3504
+          test "$(git -C compiler write-tree)" = 8b44e1d90f5169b0b2817157ef824c6fe5a95ae3
+          test -z "$(git -C compiler status --porcelain)"
+      - name: Compile and execute native JIT and negative controls
+        working-directory: compiler
+        run: cargo test --locked --test conditional_return_native -- --nocapture
+      - name: Native full regression
+        working-directory: compiler
+        run: cargo test --locked --all-targets --no-fail-fast
