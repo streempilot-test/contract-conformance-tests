@@ -12,7 +12,7 @@ jobs:
       - name: Fetch and verify public formatter and compiler trees
         run: |
           set -euo pipefail
-          for item in 'atto-format 43848e5b55413d19e7b4e2d2ff797bdf868f2754 90a82b735eb68ff556c52fe3c7bfdc1b5f5e30b8' 'atto-source.rs db37095a7aa6462c3dec6f65e8de9a07e4f5bc23 9c1fe2d380956b36c13eaa5e71be25274f410f71'; do
+          for item in 'atto-format 7cab554f200d074ec06001d225caad196314effa 8ff0ad55b4dc6e96ca9759f19d187289bb3285aa' 'atto-source.rs db37095a7aa6462c3dec6f65e8de9a07e4f5bc23 9c1fe2d380956b36c13eaa5e71be25274f410f71'; do
             read -r repo sha tree <<< "$item"
             git init "$repo"
             cd "$repo"
