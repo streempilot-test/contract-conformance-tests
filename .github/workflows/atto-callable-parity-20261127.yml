@@ -12,18 +12,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - repo: atto-source.cranelift
-            head: 228408808e6bed8da50ce3bae55cf7b1359ced44
-            lane: crane-aot
-            tree: 892be515bc9ad047a571bce9c12e2135a4782458
           - repo: atto-source.js
-            head: 732729c9262fb0b9d9e3a9c67447fb1dea519466
+            head: 4c48798ccf7140b92e09cfe55999da7846e01438
             lane: js
-            tree: 54696cbeb69f41798e1ef341bdc228c0f02e95b6
-          - repo: atto-source.net
-            head: 2f40128a9812095764a2a1a69944df91a03193a8
-            lane: net-cil
-            tree: bf41d6b304603146ed84ed46ecbe13ecae80a011
+            tree: 179d56a35e8742138871c458bddd8a225eab7e26
+          - repo: atto-source.js
+            head: c87cb86c7d66cc09f1ab3d165e706634e1fdb44d
+            lane: js-factory
+            tree: 6f73c72a00feb2c2b162e913b164d979ac34bad9
     env:
       SOURCE_REPO: ${{ matrix.repo }}
       SOURCE_HEAD: ${{ matrix.head }}
@@ -35,7 +31,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$SOURCE_REPO:$SOURCE_HEAD:$SOURCE_TREE" in
-            atto-source.cranelift:228408808e6bed8da50ce3bae55cf7b1359ced44:892be515bc9ad047a571bce9c12e2135a4782458|atto-source.js:732729c9262fb0b9d9e3a9c67447fb1dea519466:54696cbeb69f41798e1ef341bdc228c0f02e95b6|atto-source.net:2f40128a9812095764a2a1a69944df91a03193a8:bf41d6b304603146ed84ed46ecbe13ecae80a011) ;;
+            atto-source.js:4c48798ccf7140b92e09cfe55999da7846e01438:179d56a35e8742138871c458bddd8a225eab7e26|atto-source.js:c87cb86c7d66cc09f1ab3d165e706634e1fdb44d:6f73c72a00feb2c2b162e913b164d979ac34bad9) ;;
             *) exit 1 ;;
           esac
           mkdir source
@@ -84,6 +80,9 @@ jobs:
               dotnet --info
               dotnet run --configuration Release --project verification/Ores.Net.Tests/Ores.Net.Tests.csproj -- --empty-local-products | tee "$RUNNER_TEMP/product-receipt.log"
               grep -Fx 'EMPTY_LOCAL_PRODUCT_CORECLR_PASS positives=10 negatives=15' "$RUNNER_TEMP/product-receipt.log"
+              ;;
+            js-factory)
+              node --test tests/immediate-product-factory-apply.test.mjs tests/stored-static-product-apply.test.mjs tests/static-fnc-call-apply.test.mjs tests/named-argument-separators-v1.test.mjs tests/named-aggregate-type-inference.test.mjs
               ;;
             js)
               node --version
