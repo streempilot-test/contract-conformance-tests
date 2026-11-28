@@ -1,0 +1,44 @@
+name: Atto JS conditional return and Rust baseline exact-head
+on:
+  push:
+    branches: [ci/atto-js-conditional-baseline-20261128]
+permissions:
+  contents: read
+jobs:
+  js-conditional:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch and verify exact public source
+        run: |
+          set -euo pipefail
+          git init compiler
+          cd compiler
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.js.git 9a9f08ed42767ffb472fd2d8e1144e4c95ae0c43
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 9a9f08ed42767ffb472fd2d8e1144e4c95ae0c43
+          test "$(git write-tree)" = 1d35cd3cab936f864d231a9605447622c868c66b
+          test -z "$(git status --porcelain)"
+      - name: Real generated ESM guest and negative controls
+        working-directory: compiler
+        run: node --test tests/conditional-return-v1.test.mjs
+      - name: Existing checked ESM regression
+        working-directory: compiler
+        run: node --test tests/core-types-compiled-guest.test.mjs tests/program-return-void-parity-20261111.test.mjs
+  rust-baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Fetch and verify source baseline
+        run: |
+          set -euo pipefail
+          git init compiler
+          cd compiler
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 01fc06ef5bbf0b1a71581061823518f789c149cb
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 01fc06ef5bbf0b1a71581061823518f789c149cb
+          test "$(git write-tree)" = d65ba6b92ff1e71c1158946f7d79230037da0e80
+          test -z "$(git status --porcelain)"
+      - name: Complete baseline failures without masking failures
+        working-directory: compiler
+        run: cargo test --locked --all-targets --no-fail-fast
