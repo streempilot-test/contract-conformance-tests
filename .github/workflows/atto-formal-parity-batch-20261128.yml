@@ -1,0 +1,120 @@
+name: Atto exact formal and runtime parity batch
+on:
+  push:
+    branches: [ci/atto-formal-parity-batch-20261128-1736]
+permissions:
+  contents: read
+jobs:
+  spec:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Verify exact public commit and tree
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-spec.git 2fa580467a94840d3482fe64c3740dbc88116fbc
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 2fa580467a94840d3482fe64c3740dbc88116fbc
+          test "$(git -C source write-tree)" = fdcba59c2a8395ae30dcaac67b87ddb7f04a75ee
+          test -z "$(git -C source status --porcelain)"
+      - name: Execute required verification
+        working-directory: source
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 --version
+          z3 -smt2 formal/copy-authority-counts-v1.smt2 > "$RUNNER_TEMP/proof.txt"
+          cat "$RUNNER_TEMP/proof.txt"
+          { for i in $(seq 1 12); do echo unsat; done; for i in $(seq 1 3); do echo sat; done; } > "$RUNNER_TEMP/expected.txt"
+          diff -u "$RUNNER_TEMP/expected.txt" "$RUNNER_TEMP/proof.txt"
+  forge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Verify exact public commit and tree
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.forge.git 09d1eea04f22d42790f6317b5c95e19fa46765f0
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 09d1eea04f22d42790f6317b5c95e19fa46765f0
+          test "$(git -C source write-tree)" = 383b6553b48c8638b5f6cb3d77abb1655c42283b
+          test -z "$(git -C source status --porcelain)"
+      - name: Execute required verification
+        working-directory: source
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 --version
+          z3 -smt2 verification/formal/actor-arena-range-v1.smt2 > "$RUNNER_TEMP/proof.txt"
+          cat "$RUNNER_TEMP/proof.txt"
+          { for i in $(seq 1 4); do echo unsat; done; for i in $(seq 1 2); do echo sat; done; } > "$RUNNER_TEMP/expected.txt"
+          diff -u "$RUNNER_TEMP/expected.txt" "$RUNNER_TEMP/proof.txt"
+          for cc in g++ clang++; do
+            for opt in 1 2; do
+              "$cc" -std=c++20 -O"$opt" -g -fsanitize=address,undefined -fno-sanitize-recover=all -pthread -I. verification/actor_arena_test.cpp -o "$RUNNER_TEMP/arena"
+              "$RUNNER_TEMP/arena"
+            done
+          done
+  timer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Verify exact public commit and tree
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 1d5eccb7da6d10be83256cfc9572d0cea329ac22
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 1d5eccb7da6d10be83256cfc9572d0cea329ac22
+          test "$(git -C source write-tree)" = 6c5aaacca341b003656104f2fbedc58bbae8c844
+          test -z "$(git -C source status --porcelain)"
+      - name: Execute required verification
+        working-directory: source
+        run: |
+          for cc in gcc clang; do
+            for opt in 1 2; do
+              "$cc" -std=c11 -O"$opt" -g -fsanitize=address,undefined -fno-sanitize-recover=all -pthread -Isrc/main/cpp tests/native_timer_wheel_test.c src/main/cpp/oreslang/runtime/NativeTimerWheel.c src/main/cpp/oreslang/runtime/NativeTimerDriver.c -o "$RUNNER_TEMP/timer"
+              "$RUNNER_TEMP/timer"
+            done
+          done
+  copy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Verify exact public commit and tree
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 9a287ae07fbb1dc428cbff4adf28417e42d7e81d
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 9a287ae07fbb1dc428cbff4adf28417e42d7e81d
+          test "$(git -C source write-tree)" = 7d89a2227737ebc6ed54a143f95e21118f73a881
+          test -z "$(git -C source status --porcelain)"
+      - name: Execute required verification
+        working-directory: source
+        run: |
+          cargo --version
+          clang --version
+          bash ci/test_native_copy_modes.sh
+  net:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Verify exact public commit and tree
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git aaf31e3961f6f0f7dc5d4a65ebea4d3e928107d8
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = aaf31e3961f6f0f7dc5d4a65ebea4d3e928107d8
+          test "$(git -C source write-tree)" = 1f8ee0dcc7645753b549c799e75133021440950e
+          test -z "$(git -C source status --porcelain)"
+      - name: Execute required verification
+        working-directory: source
+        run: |
+          dotnet --info
+          bash ci/test-exact-trap-defer-stdout.sh coreclr
+          bash ci/test-exact-trap-defer-stdout.sh nativeaot
+          bash ci/test-task-inline-cil.sh
