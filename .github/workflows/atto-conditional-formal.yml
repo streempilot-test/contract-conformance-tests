@@ -1,0 +1,68 @@
+name: Atto conditional return formal and real guest exact-head gates
+on:
+  push:
+    branches: [ci/atto-conditional-proof-20261128]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact public spec
+        run: |
+          set -euo pipefail
+          git init spec
+          cd spec
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-spec.git 38d6d10d6e07c2eb6191bc15b10ce40f41951b69
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 38d6d10d6e07c2eb6191bc15b10ce40f41951b69
+          test "$(git write-tree)" = 29d517e1f36aa6e7ca2f58851f3840d0462d3a26
+          test -z "$(git status --porcelain)"
+      - name: Run SMT counterexample queries
+        working-directory: spec
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 --version
+          python3 formal/check-conditional-return-v1.py
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Fetch exact public Rust compiler
+        run: |
+          set -euo pipefail
+          git init compiler
+          cd compiler
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 35ef1a956b56da39d48a0a76815366db51591422
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 35ef1a956b56da39d48a0a76815366db51591422
+          test "$(git write-tree)" = 4ec3b3b260c8311f2d3528b356e5d05e7471a9ab
+          test -z "$(git status --porcelain)"
+      - name: Execute real Wasm guests and boundary negatives
+        working-directory: compiler
+        run: cargo test --locked --test core_option_result_scalar -- --nocapture
+      - name: Full regression without hiding failures
+        working-directory: compiler
+        run: cargo test --locked --all-targets --no-fail-fast
+  javascript:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch exact public JS compiler
+        run: |
+          set -euo pipefail
+          git init compiler
+          cd compiler
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.js.git eaf5b980b3d6c4dc8d301840cad5673c4b027be8
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = eaf5b980b3d6c4dc8d301840cad5673c4b027be8
+          test "$(git write-tree)" = 1223238ee088de54ffce2a5e622bf5b5450e9da9
+          test -z "$(git status --porcelain)"
+      - name: Real conditional return guests and syntax rejections
+        working-directory: compiler
+        run: node --test tests/conditional-return-v1.test.mjs tests/core-types-compiled-guest.test.mjs tests/program-return-void-parity-20261111.test.mjs
+      - name: Full Node test suite
+        working-directory: compiler
+        run: npm test
