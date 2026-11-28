@@ -12,14 +12,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - repo: atto-source.cranelift
-            head: 28a5a6282e1aaaf0a3f6d4751853648fcf7d2979
-            lane: crane-aot
-            tree: e0d799e3dbea4588bed7f38fdc992c884e2f8205
-          - repo: atto-source.js
-            head: d6545320935c92287990184ffa5871597b75c331
-            lane: js-factory
-            tree: 32a77c50d949226d5e14cca3059685010f3852cf
+          - repo: atto-source.llvm
+            head: 627783d7b85ccc45af8091abc01e85d10cbf5154
+            lane: llvm-product
+            tree: 9ac23b911ee0aa14601baec4a6c7f308d9b7a8f3
     env:
       SOURCE_REPO: ${{ matrix.repo }}
       SOURCE_HEAD: ${{ matrix.head }}
@@ -31,7 +27,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$SOURCE_REPO:$SOURCE_HEAD:$SOURCE_TREE" in
-            atto-source.cranelift:28a5a6282e1aaaf0a3f6d4751853648fcf7d2979:e0d799e3dbea4588bed7f38fdc992c884e2f8205|atto-source.js:d6545320935c92287990184ffa5871597b75c331:32a77c50d949226d5e14cca3059685010f3852cf) ;;
+            atto-source.llvm:627783d7b85ccc45af8091abc01e85d10cbf5154:9ac23b911ee0aa14601baec4a6c7f308d9b7a8f3) ;;
             *) exit 1 ;;
           esac
           mkdir source
@@ -92,6 +88,13 @@ jobs:
               export JAVA_HOME="$JAVA_HOME_21_X64"
               export PATH="$JAVA_HOME/bin:$PATH"
               mvn -B -Dtest=IntrinsicContextualSingletonTupleTest,RecursiveRecordParserTest test
+              ;;
+            llvm-product)
+              sudo apt-get update
+              sudo apt-get install -y build-essential cmake clang llvm-dev jq
+              cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+              cmake --build build --parallel 2 --target oreslang-llvmc oreslang-rust-test-harness
+              ctest --test-dir build -R '^native_(named_aggregate_types|shared_named_|named_(call_|member_))' --output-on-failure --no-tests=error --timeout 180 --parallel 2
               ;;
             llvm)
               sudo apt-get update
