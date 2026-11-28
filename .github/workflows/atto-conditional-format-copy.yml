@@ -1,0 +1,54 @@
+name: Atto conditional formatting and nested-copy exact-head audit
+on:
+  push:
+    branches: [ci/atto-conditional-format-copy-20261128]
+permissions:
+  contents: read
+jobs:
+  formatter:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch and verify public formatter and compiler trees
+        run: |
+          set -euo pipefail
+          for item in 'atto-format 43848e5b55413d19e7b4e2d2ff797bdf868f2754 90a82b735eb68ff556c52fe3c7bfdc1b5f5e30b8' 'atto-source.rs db37095a7aa6462c3dec6f65e8de9a07e4f5bc23 9c1fe2d380956b36c13eaa5e71be25274f410f71'; do
+            read -r repo sha tree <<< "$item"
+            git init "$repo"
+            cd "$repo"
+            git -c credential.helper= fetch --no-tags --depth=1 "https://github.com/atto-lang/$repo.git" "$sha"
+            git checkout --detach FETCH_HEAD
+            test "$(git rev-parse HEAD)" = "$sha"
+            test "$(git write-tree)" = "$tree"
+            test -z "$(git status --porcelain)"
+            cd ..
+          done
+      - name: Run existing lexical suites
+        working-directory: atto-format
+        run: node --test tests/caret-sequences.test.mjs tests/sequence-bang-spacing.test.mjs tests/conditional-return-spacing.test.mjs
+      - name: Build actual compiler
+        working-directory: atto-source.rs
+        run: cargo build --locked --bin attoc
+      - name: Verify real guest equivalence and execution
+        working-directory: atto-format
+        run: ATTOC="$PWD/../atto-source.rs/target/debug/attoc" node --test tests/conditional-return-spacing.test.mjs
+  nested-copy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Fetch exact public source and verify tree
+        run: |
+          set -euo pipefail
+          git init compiler
+          cd compiler
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git a3015805d8a0277a4b46d9637cf93df21e10c5a8
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = a3015805d8a0277a4b46d9637cf93df21e10c5a8
+          test "$(git write-tree)" = 35048ce33a9510d56c53c6684093b5513a2cca3f
+          test -z "$(git status --porcelain)"
+      - name: Focused copy regression
+        working-directory: compiler
+        run: cargo test --locked --test copy_nested_immutable -- --nocapture
+      - name: Full compiler regression
+        working-directory: compiler
+        run: cargo test --locked --all-targets --no-fail-fast
