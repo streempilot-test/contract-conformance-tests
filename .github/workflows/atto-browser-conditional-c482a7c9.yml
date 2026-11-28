@@ -1,0 +1,26 @@
+name: Atto conditional-return browser ABI exact head
+on:
+  push:
+    branches: [ci/atto-browser-conditional-c482a7c9]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Fetch exact public consumer tree
+        run: |
+          set -euo pipefail
+          git init consumer
+          git -C consumer -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.wasm.git c482a7c98e1c6f5c796c73763bd8fa579d1d20fa
+          git -C consumer checkout --detach FETCH_HEAD
+          test "$(git -C consumer rev-parse HEAD)" = c482a7c98e1c6f5c796c73763bd8fa579d1d20fa
+          test "$(git -C consumer write-tree)" = f5e7b756fceb0be0bdcaf5b0fffdccf443cf01d2
+          test -z "$(git -C consumer status --porcelain)"
+      - name: Real browser compiler plus compiled guests
+        working-directory: consumer
+        run: bash ci/verify-conditional-return-browser.sh
+      - name: Existing browser ABI regressions
+        working-directory: consumer
+        run: node --test tests/canonical-browser-compiler.test.mjs tests/browser-compiler-trust.test.mjs test/browser-compiler-trust.test.mjs
