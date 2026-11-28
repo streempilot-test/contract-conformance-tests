@@ -1,0 +1,105 @@
+name: Atto current backend parity November 28
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/atto-parity-1229-20261128.yml']
+permissions:
+  contents: read
+jobs:
+  java_timer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Exact public integration
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags https://github.com/atto-lang/atto-source.java.git a5df283759843001b8d456d84f1c460f075d5e1f
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags https://github.com/atto-lang/atto-source.java.git 5d6c6543cefe3e926261ee87d33404bffb2371f9
+          test "$(git -C source rev-parse FETCH_HEAD)" = 5d6c6543cefe3e926261ee87d33404bffb2371f9
+          git -C source checkout --detach a5df283759843001b8d456d84f1c460f075d5e1f
+          git -C source -c user.name=CI -c user.email=ci@example.invalid merge --no-edit --no-ff 5d6c6543cefe3e926261ee87d33404bffb2371f9
+          git -C source rev-parse 'HEAD^{tree}'
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = bb64965d4c97fd071f1201fbb060baa6bf8d2f1a
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Execute real candidate tests
+        run: |
+          set -euo pipefail
+          cd source
+          mvn -B -Dtest=OresTimerWheelTest,OresTimersTest,ExecutionAffineSleepRuntimeTest test
+  cranelift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Exact public integration
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags https://github.com/atto-lang/atto-source.cranelift.git bcaa18ac31e923508e01893ca2e5e35d5fc20cd2
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags https://github.com/atto-lang/atto-source.cranelift.git c0a453ab5ec695d7e51325a20c31f4bb51ad50ea
+          test "$(git -C source rev-parse FETCH_HEAD)" = c0a453ab5ec695d7e51325a20c31f4bb51ad50ea
+          git -C source checkout --detach bcaa18ac31e923508e01893ca2e5e35d5fc20cd2
+          git -C source -c user.name=CI -c user.email=ci@example.invalid merge --no-edit --no-ff c0a453ab5ec695d7e51325a20c31f4bb51ad50ea
+          git -C source rev-parse 'HEAD^{tree}'
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = a3a1c501e95b588238cc484153b6044cb8563133
+      - name: Execute real candidate tests
+        run: |
+          set -euo pipefail
+          cd source
+          cargo test --locked --test linked_native_arena_predicates -- --nocapture
+          cargo test --locked --all-targets
+  forge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Exact public integration
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags https://github.com/atto-lang/atto-source.forge.git c815a2db03c92632c6c7aa4bdff1b2a214b307e6
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags https://github.com/atto-lang/atto-source.forge.git 15d458998a2cffcde760c7efc7a54de34e89306c
+          test "$(git -C source rev-parse FETCH_HEAD)" = 15d458998a2cffcde760c7efc7a54de34e89306c
+          git -C source checkout --detach c815a2db03c92632c6c7aa4bdff1b2a214b307e6
+          git -C source -c user.name=CI -c user.email=ci@example.invalid merge --no-edit --no-ff 15d458998a2cffcde760c7efc7a54de34e89306c
+          git -C source rev-parse 'HEAD^{tree}'
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 54da2ac28c2698a5192f54f36559e4940e0dd43a
+      - name: Execute real candidate tests
+        run: |
+          set -euo pipefail
+          cd source
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
+          cmake --build build --target scalar_parser_test scalar_eval_test scalar_emit_test forge_scalar -j2
+          ctest --test-dir build -R '^(scalar_parser_test|scalar_eval_test|scalar_emit_test|scalar_guest_pipeline)$' --output-on-failure --no-tests=error
+  net_arena:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Exact public integration
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags https://github.com/atto-lang/atto-source.net.git c5ed22943cbdf6787b9b8d1669b7aebc8dd41f53
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags https://github.com/atto-lang/atto-source.net.git 5189115fc156f15f8c970bccb509eff1df25ecf1
+          test "$(git -C source rev-parse FETCH_HEAD)" = 5189115fc156f15f8c970bccb509eff1df25ecf1
+          git -C source checkout --detach c5ed22943cbdf6787b9b8d1669b7aebc8dd41f53
+          git -C source -c user.name=CI -c user.email=ci@example.invalid merge --no-edit --no-ff 5189115fc156f15f8c970bccb509eff1df25ecf1
+          git -C source rev-parse 'HEAD^{tree}'
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = bf41d6b304603146ed84ed46ecbe13ecae80a011
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Execute real candidate tests
+        run: |
+          set -euo pipefail
+          cd source
+          bash verification/Ores.Net.ArenaPolicyGuestProbe/run-guest-probes.sh
