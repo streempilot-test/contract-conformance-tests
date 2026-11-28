@@ -35,10 +35,10 @@ jobs:
           set -euo pipefail
           git init compiler
           cd compiler
-          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 35ef1a956b56da39d48a0a76815366db51591422
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git c1659a731b66317848833d884d43094bece51963
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = 35ef1a956b56da39d48a0a76815366db51591422
-          test "$(git write-tree)" = 4ec3b3b260c8311f2d3528b356e5d05e7471a9ab
+          test "$(git rev-parse HEAD)" = c1659a731b66317848833d884d43094bece51963
+          test "$(git write-tree)" = d63bd67221fe5c95c68cb7494dd345d2b6c808c7
           test -z "$(git status --porcelain)"
       - name: Execute real Wasm guests and boundary negatives
         working-directory: compiler
