@@ -1,0 +1,66 @@
+name: Atto conditional-return exact public guest and contract
+on:
+  push:
+    branches: [ci/atto-conditional-return-20261128-a23bf264]
+permissions:
+  contents: read
+jobs:
+  rust-guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Fetch public source anonymously at exact head
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init compiler
+          cd compiler
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git a23bf2649d6ebdd9207d8518944b4eef43187471
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = a23bf2649d6ebdd9207d8518944b4eef43187471
+          test "$(git rev-parse HEAD^{tree})" = 0a22ac0a7c084d2a065cc0012678cccde883494b
+          test "$(git write-tree)" = "$(git rev-parse HEAD^{tree})"
+          test -z "$(git status --porcelain)"
+          for p in src/ast.rs src/parser.rs src/check.rs tests/core_option_result_scalar.rs; do
+            test "$(git hash-object --no-filters "$p")" = "$(git rev-parse "HEAD:$p")"
+          done
+          rustc --version
+          cargo --version
+          node --version
+      - name: Actual compiled guest and rejection cases
+        working-directory: compiler
+        run: cargo test --locked --test core_option_result_scalar -- --nocapture
+      - name: Full compiler regression
+        working-directory: compiler
+        run: cargo test --locked --all-targets
+  spec-corpus:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fetch exact public spec tree and validate corpus
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init spec
+          cd spec
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-spec.git cdb1b81c7b9df44ce47485f56d38f6ec41ab2d16
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = cdb1b81c7b9df44ce47485f56d38f6ec41ab2d16
+          test "$(git rev-parse HEAD^{tree})" = 92cd70ddacd7983eed3a9b24d3f7c58f4d60c99a
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const c=JSON.parse(fs.readFileSync('conformance/conditional-return-v1.json','utf8'));
+          assert.equal(c.schemaVersion,1);
+          assert.equal(c.cases.length,22);
+          assert.equal(new Set(c.cases.map(x=>x.id)).size,22);
+          assert.ok(fs.existsSync(c.contract));
+          for(const v of c.cases){
+            assert.ok(v.source.trim().length>0);
+            assert.ok(['execute','parse','typecheck'].includes(v.phase));
+            assert.ok(Object.values(v.verification).every(s=>s==='not_executed'));
+            if(v.expect==='accept') assert.equal(typeof v.expectedReturn,'number');
+            else assert.ok(v.diagnostic);
+          }
+          console.log('22 contract vectors structurally checked; no guest claim');
+          JS
