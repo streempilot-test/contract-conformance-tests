@@ -1,0 +1,89 @@
+name: Atto merge batch third qualification
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/atto-merge-batch-20261128-1024-c.yml']
+permissions:
+  contents: read
+jobs:
+  borrow:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Exact public checkout and integration
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          git -C source -c credential.helper= fetch --no-tags https://github.com/atto-lang/atto-borrow-checker.rs.git e2a89248ec8b71e6a6eeed15a47b3f8a744c3a3a
+          git -C source -c credential.helper= fetch --no-tags https://github.com/atto-lang/atto-borrow-checker.rs.git 2b3395d95707f1158515ee36cb90c6dacf06246f
+          test "$(git -C source rev-parse FETCH_HEAD)" = 2b3395d95707f1158515ee36cb90c6dacf06246f
+          git -C source checkout --detach e2a89248ec8b71e6a6eeed15a47b3f8a744c3a3a
+          git -C source -c user.name=CI -c user.email=ci@example.invalid merge --no-edit --no-ff 2b3395d95707f1158515ee36cb90c6dacf06246f
+          git -C source rev-parse HEAD^{tree}
+      - run: |
+          set -euo pipefail
+          cd source
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          cargo test --all-targets
+          cargo test --release --test lifetime_exhaustive_v1
+  forge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Exact public checkout and integration
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          git -C source -c credential.helper= fetch --no-tags https://github.com/atto-lang/atto-source.forge.git c815a2db03c92632c6c7aa4bdff1b2a214b307e6
+          git -C source -c credential.helper= fetch --no-tags https://github.com/atto-lang/atto-source.forge.git refs/pull/370/head
+          test "$(git -C source rev-parse FETCH_HEAD)" = 15d458998a2cffcde760c7a54de34e89306c
+          git -C source checkout --detach c815a2db03c92632c6c7aa4bdff1b2a214b307e6
+          git -C source -c user.name=CI -c user.email=ci@example.invalid merge --no-edit --no-ff 15d458998a2cffcde760c7a54de34e89306c
+          git -C source rev-parse HEAD^{tree}
+      - run: |
+          set -euo pipefail
+          cd source
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake --build build --target scalar_parser_test scalar_emit_test -j2
+          ctest --test-dir build -R '^(scalar_parser_test|scalar_emit_test)$' --output-on-failure --verbose --no-tests=error
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Exact public checkout and integration
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          git -C source -c credential.helper= fetch --no-tags https://github.com/atto-lang/atto-source.rs.git c4dc508379b7420c50fc9f90533cf0570f81fe37
+          git -C source -c credential.helper= fetch --no-tags https://github.com/atto-lang/atto-source.rs.git eaf9ff02fee11b018d455feab69f94a8f38eb264
+          test "$(git -C source rev-parse FETCH_HEAD)" = eaf9ff02fee11b018d455feab69f94a8f38eb264
+          git -C source checkout --detach c4dc508379b7420c50fc9f90533cf0570f81fe37
+          git -C source -c user.name=CI -c user.email=ci@example.invalid merge --no-edit --no-ff eaf9ff02fee11b018d455feab69f94a8f38eb264
+          git -C source rev-parse HEAD^{tree}
+      - run: |
+          set -euo pipefail
+          cd source
+          cargo test --locked --test nominal_array_value_diagnostic
+          cargo test --locked --lib
+  spec:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Exact public checkout and integration
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          git -C source -c credential.helper= fetch --no-tags https://github.com/atto-lang/atto-spec.git 4b7b0a1d97e4a7a8cbba48e1003379736814e25d
+          git -C source -c credential.helper= fetch --no-tags https://github.com/atto-lang/atto-spec.git 9dfea8365dae3ed0a7b4aa577b1f2db45868426a
+          test "$(git -C source rev-parse FETCH_HEAD)" = 9dfea8365dae3ed0a7b4aa577b1f2db45868426a
+          git -C source checkout --detach 4b7b0a1d97e4a7a8cbba48e1003379736814e25d
+          git -C source -c user.name=CI -c user.email=ci@example.invalid merge --no-edit --no-ff 9dfea8365dae3ed0a7b4aa577b1f2db45868426a
+          git -C source rev-parse HEAD^{tree}
+      - run: |
+          cd source
+          node --input-type=module -e 'import fs from "node:fs"; import assert from "node:assert/strict"; const x=JSON.parse(fs.readFileSync("conformance/record-delimiter-key-domains-v1.json","utf8")); assert.equal(x.evidence,"TARGET_NOT_EXECUTED"); assert.equal(x.vectors.length,new Set(x.vectors.map(v=>v.id)).size); assert.equal(x.vectors.length,36); for(const v of x.vectors){assert(v.id&&v.source&&v.oracle); assert(["accept","reject","decision_required"].includes(v.expect));} console.log("SPEC_TARGET_SHAPE_PASS",x.vectors.length);'
