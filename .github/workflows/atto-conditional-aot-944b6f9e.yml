@@ -1,0 +1,26 @@
+name: Cranelift conditional return real AOT refinement
+on:
+  push:
+    branches: [ci/atto-conditional-aot-944b6f9e]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Verify exact public compiler tree
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 944b6f9e9eb171063c417fb560c7f88625d7131f
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 944b6f9e9eb171063c417fb560c7f88625d7131f
+          test "$(git -C source write-tree)" = a636923d1cf542fc17a22fc9a1451080af7ce104
+          test -z "$(git -C source status --porcelain)"
+      - name: Execute AOT and JIT conditional return
+        working-directory: source
+        run: cargo test --locked --test conditional_return_aot --test conditional_return_native -- --nocapture
+      - name: Full native regression
+        working-directory: source
+        run: cargo test --locked --all-targets --no-fail-fast
