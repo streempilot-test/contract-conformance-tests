@@ -12,14 +12,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - repo: atto-source.cranelift
+            head: 28a5a6282e1aaaf0a3f6d4751853648fcf7d2979
+            lane: crane-aot
+            tree: e0d799e3dbea4588bed7f38fdc992c884e2f8205
           - repo: atto-source.js
-            head: 4c48798ccf7140b92e09cfe55999da7846e01438
-            lane: js
-            tree: 179d56a35e8742138871c458bddd8a225eab7e26
-          - repo: atto-source.js
-            head: c87cb86c7d66cc09f1ab3d165e706634e1fdb44d
+            head: d6545320935c92287990184ffa5871597b75c331
             lane: js-factory
-            tree: 6f73c72a00feb2c2b162e913b164d979ac34bad9
+            tree: 32a77c50d949226d5e14cca3059685010f3852cf
     env:
       SOURCE_REPO: ${{ matrix.repo }}
       SOURCE_HEAD: ${{ matrix.head }}
@@ -31,7 +31,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$SOURCE_REPO:$SOURCE_HEAD:$SOURCE_TREE" in
-            atto-source.js:4c48798ccf7140b92e09cfe55999da7846e01438:179d56a35e8742138871c458bddd8a225eab7e26|atto-source.js:c87cb86c7d66cc09f1ab3d165e706634e1fdb44d:6f73c72a00feb2c2b162e913b164d979ac34bad9) ;;
+            atto-source.cranelift:28a5a6282e1aaaf0a3f6d4751853648fcf7d2979:e0d799e3dbea4588bed7f38fdc992c884e2f8205|atto-source.js:d6545320935c92287990184ffa5871597b75c331:32a77c50d949226d5e14cca3059685010f3852cf) ;;
             *) exit 1 ;;
           esac
           mkdir source
@@ -82,7 +82,7 @@ jobs:
               grep -Fx 'EMPTY_LOCAL_PRODUCT_CORECLR_PASS positives=10 negatives=15' "$RUNNER_TEMP/product-receipt.log"
               ;;
             js-factory)
-              node --test tests/immediate-product-factory-apply.test.mjs tests/stored-static-product-apply.test.mjs tests/static-fnc-call-apply.test.mjs tests/named-argument-separators-v1.test.mjs tests/named-aggregate-type-inference.test.mjs
+              node --test tests/immediate-product-factory-apply.test.mjs tests/stored-heterogeneous-product-apply.test.mjs tests/stored-static-product-apply.test.mjs tests/static-fnc-call-apply.test.mjs tests/named-argument-separators-v1.test.mjs tests/named-aggregate-type-inference.test.mjs
               ;;
             js)
               node --version
