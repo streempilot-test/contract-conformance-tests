@@ -1,0 +1,54 @@
+name: Reconciled Atto formal and LLVM copy exact tree
+on:
+  push:
+    branches: [ci/atto-reconciled-formal-copy-20261128]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify exact combined source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-spec.git c89e74652f48b5e756ffc0b758118806924e4cbf
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = c89e74652f48b5e756ffc0b758118806924e4cbf
+          test "$(git -C source write-tree)" = 042f838aa72daacb6c05aae6d592cbba09e17552
+          test -z "$(git -C source status --porcelain)"
+      - name: All three relevant proof models
+        working-directory: source
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          python3 formal/check-conditional-tail-refinement-v1.py
+          python3 formal/check-conditional-return-v1.py
+          z3 -smt2 formal/copy-authority-counts-v1.smt2 > "$RUNNER_TEMP/proof.txt"
+          cat "$RUNNER_TEMP/proof.txt"
+          { for i in $(seq 1 12); do echo unsat; done; for i in $(seq 1 3); do echo sat; done; } > "$RUNNER_TEMP/expected.txt"
+          diff -u "$RUNNER_TEMP/expected.txt" "$RUNNER_TEMP/proof.txt"
+  llvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Verify exact combined source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git cf0bcba1589a2f31d6aa0b32088a6bf0e4838b42
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = cf0bcba1589a2f31d6aa0b32088a6bf0e4838b42
+          test "$(git -C source write-tree)" = b59cac1d7e4fbd2c72891a6d6c3af40bd28d360b
+          test -z "$(git -C source status --porcelain)"
+      - name: Actual native scalar copy and full frontend regression
+        working-directory: source
+        run: |
+          bash ci/test_native_copy_modes.sh
+          cargo test --locked --offline --all-targets --no-fail-fast
+      - name: Real bounded timer test under sanitizers
+        working-directory: source
+        run: |
+          clang -std=c11 -O2 -g -fsanitize=address,undefined -fno-sanitize-recover=all -pthread -Isrc/main/cpp tests/native_timer_wheel_test.c src/main/cpp/oreslang/runtime/NativeTimerWheel.c src/main/cpp/oreslang/runtime/NativeTimerDriver.c -o "$RUNNER_TEMP/timer"
+          "$RUNNER_TEMP/timer"
