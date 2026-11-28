@@ -1,0 +1,27 @@
+name: Reconciled nominal interface and abstract signatures
+on:
+  push:
+    branches: [ci/atto-java-nominal-reconciled-bef34375]
+permissions:
+  contents: read
+jobs:
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Verify exact public tree
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git bef3437544365da12572516be02adef2ce72a3ee
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = bef3437544365da12572516be02adef2ce72a3ee
+          test "$(git -C source write-tree)" = f4d27fdcea7f3ec5ffceaae9d92ce7bf71ffd89b
+          test -z "$(git -C source status --porcelain)"
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: graalvm
+          java-version: '25'
+      - name: Execute combined regressions
+        working-directory: source
+        run: mvn -B -ntp -DfailIfNoTests=true -Dtest=NominalContractReturnFirstTest,AbstractAritySignatureTest,CallableReturnParserBoundaryTest,RecursiveRecordParserTest clean test
