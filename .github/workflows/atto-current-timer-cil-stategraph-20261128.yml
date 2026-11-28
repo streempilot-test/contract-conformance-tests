@@ -1,0 +1,91 @@
+name: Atto current timer CIL and StateGraph qualification
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/atto-current-timer-cil-stategraph-20261128.yml']
+permissions:
+  contents: read
+jobs:
+  java_2095:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Exact public integration
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags https://github.com/atto-lang/atto-source.java.git 122bc5a932ee5435693a3b6a0bf6a5b0b61ed6ac 656af12d8dd008b58e0a92957fe6df41d46a5b9c
+          git -C source checkout --detach 656af12d8dd008b58e0a92957fe6df41d46a5b9c
+          git -C source -c user.name=CI -c user.email=ci@example.invalid merge --no-edit --no-ff 122bc5a932ee5435693a3b6a0bf6a5b0b61ed6ac
+          git -C source rev-parse HEAD^{tree}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Execute candidate tests
+        run: |
+          set -euo pipefail
+          cd source
+          mvn -B -Dtest=OresTimerWheelTest,OresTimersTest,ExecutionAffineSleepRuntimeTest test
+  java_2073:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Exact public integration
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags https://github.com/atto-lang/atto-source.java.git b53eb2b6bd3228e96ef33825b10266fd0b6e11e6 656af12d8dd008b58e0a92957fe6df41d46a5b9c
+          git -C source checkout --detach 656af12d8dd008b58e0a92957fe6df41d46a5b9c
+          git -C source -c user.name=CI -c user.email=ci@example.invalid merge --no-edit --no-ff b53eb2b6bd3228e96ef33825b10266fd0b6e11e6
+          git -C source rev-parse HEAD^{tree}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Execute candidate tests
+        run: |
+          set -euo pipefail
+          cd source
+          mvn -B -Dtest=BindingTransferLiteralGuestTest,CompoundShiftAssignTest test
+  net_425:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Exact public integration
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags https://github.com/atto-lang/atto-source.net.git 2f40128a9812095764a2a1a69944df91a03193a8 9683c9660745d3e246bff951f355491a06597b0e
+          git -C source checkout --detach 9683c9660745d3e246bff951f355491a06597b0e
+          git -C source -c user.name=CI -c user.email=ci@example.invalid merge --no-edit --no-ff 2f40128a9812095764a2a1a69944df91a03193a8
+          git -C source rev-parse HEAD^{tree}
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Execute candidate tests
+        run: |
+          set -euo pipefail
+          cd source
+          bash scripts/test-cil-guest.sh
+  cranelift_258:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Exact public integration
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags https://github.com/atto-lang/atto-source.cranelift.git 0962caadefe4391476a9f656d673551cdfb18f92 6a2cbf8fff98a546337833fdacf33672f85eed90
+          git -C source checkout --detach 6a2cbf8fff98a546337833fdacf33672f85eed90
+          git -C source -c user.name=CI -c user.email=ci@example.invalid merge --no-edit --no-ff 0962caadefe4391476a9f656d673551cdfb18f92
+          git -C source rev-parse HEAD^{tree}
+      - name: Execute candidate tests
+        run: |
+          set -euo pipefail
+          cd source
+          cargo test --locked --test stategraph_portability -- --nocapture
