@@ -12,10 +12,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - repo: atto-source.llvm
-            head: 627783d7b85ccc45af8091abc01e85d10cbf5154
-            lane: llvm-product
-            tree: 9ac23b911ee0aa14601baec4a6c7f308d9b7a8f3
+          - repo: atto-source.rs
+            head: b2da4201a124f01c15a7149143c4b2cd0a576431
+            lane: rust-pair-fields
+            tree: 9603ae76b4b2ba6e0012a3c80671d57696205dde
     env:
       SOURCE_REPO: ${{ matrix.repo }}
       SOURCE_HEAD: ${{ matrix.head }}
@@ -27,7 +27,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$SOURCE_REPO:$SOURCE_HEAD:$SOURCE_TREE" in
-            atto-source.llvm:627783d7b85ccc45af8091abc01e85d10cbf5154:9ac23b911ee0aa14601baec4a6c7f308d9b7a8f3) ;;
+            atto-source.rs:b2da4201a124f01c15a7149143c4b2cd0a576431:9603ae76b4b2ba6e0012a3c80671d57696205dde) ;;
             *) exit 1 ;;
           esac
           mkdir source
@@ -53,6 +53,11 @@ jobs:
               # Both lanes have identical repaired harness and source admission
               # files. Only the callable feature and its new tests differ.
               cargo test --locked --no-fail-fast --test class_mtd_execution --test copy_nested_immutable --test fixtures --test inline_method_body_matrix --test nominal_actor_struct_implements --test scoped_using_timeout_gate --test stdlib_native_guest --test task_sync_admission --test v2_scoped_resources
+              ;;
+            rust-pair-fields)
+              cargo test --locked --test source_callable_types --test direct_lambda --test direct_lambda_audit --test call_spread_ellipsis_admission
+              cargo build --locked --bin attoc
+              node tests/callable_guest_execution.mjs
               ;;
             rust)
               rustc --version
