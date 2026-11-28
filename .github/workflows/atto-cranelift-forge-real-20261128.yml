@@ -1,0 +1,49 @@
+name: Atto exact linked native and Forge transfer guests
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/atto-cranelift-forge-real-20261128.yml']
+permissions:
+  contents: read
+jobs:
+  cranelift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags https://github.com/atto-lang/atto-source.cranelift.git 4e6161842e7f9a7f3bf01ac2859aa62232df0496
+          git -C source checkout --detach 4e6161842e7f9a7f3bf01ac2859aa62232df0496
+          test "$(git -C source rev-parse HEAD)" = 4e6161842e7f9a7f3bf01ac2859aa62232df0496
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = cce5e3c0b162e8a951bd58577499158271ccc28c
+          cd source
+          cargo test --locked --test linked_native_arena_predicates -- --nocapture
+          cargo test --locked --all-targets
+  forge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags https://github.com/atto-lang/atto-source.forge.git c815a2db03c92632c6c7aa4bdff1b2a214b307e6
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags https://github.com/atto-lang/atto-source.forge.git 15d458998a2cffcde760c7efc7a54de34e89306c
+          git -C source checkout --detach c815a2db03c92632c6c7aa4bdff1b2a214b307e6
+          git -C source -c user.name=CI -c user.email=ci@example.invalid merge --no-edit --no-ff 15d458998a2cffcde760c7efc7a54de34e89306c
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 54da2ac28c2698a5192f54f36559e4940e0dd43a
+          cd source
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
+          cmake --build build --target forge_scalar scalar_emit_test -j2
+          ctest --test-dir build -R '^scalar_emit_test$' --output-on-failure --no-tests=error
+          for body in 'let int b=21;let int a<-b;return a+b;' 'let int a=0;let int b=21;set a<-b;return a+b;' 'let int a<-42;return a;' 'let int a=0;set a<-42;return a;'; do
+            printf 'fnc main():int{%s}\n' "$body" > /tmp/arrow.atto
+            build/forge_scalar /tmp/arrow.atto -o /tmp/arrow.cpp
+            for opt in O0 O2; do
+              c++ -std=c++20 -Wall -Wextra -Werror -"$opt" -Iinclude /tmp/arrow.cpp -o /tmp/arrow
+              test "$(timeout 10s /tmp/arrow)" = 42
+            done
+          done
+          echo FORGE_ARROW_REAL_GUEST_PASS_8
