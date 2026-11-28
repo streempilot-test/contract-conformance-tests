@@ -12,18 +12,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - repo: atto-source.llvm
-            head: 26ed03857982aee83c9848621c3a19e9f06cd810
-            lane: llvm-product
-            tree: 1e82839948423aa407a13c4fdd07df1014ad7d5f
-          - repo: atto-source.rs
-            head: 2c72b47b9493882d7b0f0c69bc8878188357aa50
-            lane: rust-pair-fields
-            tree: 8b2fe36293daa0aa366b418fc79808dae21f3fcb
-          - repo: atto-source.js
-            head: 203df7a110f889a123c354458b8f263d14a71145
-            lane: js-factory
-            tree: 88f91adf4ddb5936a8dca661914909c0990834d0
+          - repo: atto-source.forge
+            head: 818d0b8636151c95ff1c20ab7f4d1ecd29fb0708
+            lane: forge-named
+            tree: 09e11a4b12f1d1f215c1b58ca04b682ec7266a81
     env:
       SOURCE_REPO: ${{ matrix.repo }}
       SOURCE_HEAD: ${{ matrix.head }}
@@ -35,7 +27,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$SOURCE_REPO:$SOURCE_HEAD:$SOURCE_TREE" in
-            atto-source.llvm:26ed03857982aee83c9848621c3a19e9f06cd810:1e82839948423aa407a13c4fdd07df1014ad7d5f|atto-source.rs:2c72b47b9493882d7b0f0c69bc8878188357aa50:8b2fe36293daa0aa366b418fc79808dae21f3fcb|atto-source.js:203df7a110f889a123c354458b8f263d14a71145:88f91adf4ddb5936a8dca661914909c0990834d0) ;;
+            atto-source.forge:818d0b8636151c95ff1c20ab7f4d1ecd29fb0708:09e11a4b12f1d1f215c1b58ca04b682ec7266a81) ;;
             *) exit 1 ;;
           esac
           mkdir source
@@ -101,6 +93,44 @@ jobs:
               export JAVA_HOME="$JAVA_HOME_21_X64"
               export PATH="$JAVA_HOME/bin:$PATH"
               mvn -B -Dtest=IntrinsicContextualSingletonTupleTest,RecursiveRecordParserTest test
+              ;;
+            forge-named)
+              cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+              cmake --build build --parallel 2 --target oresforge
+              ctest --test-dir build -R '^oresforge_real_native_recursive_calls              sudo apt-get update
+              sudo apt-get install -y build-essential cmake clang llvm-dev jq
+              cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+              cmake --build build --parallel 2 --target oreslang-llvmc oreslang-rust-test-harness
+              ctest --test-dir build -R '^native_(named_aggregate_types|shared_named_|named_(call_|member_))' --output-on-failure --no-tests=error --timeout 180 --parallel 2
+              ;;
+            llvm)
+              sudo apt-get update
+              sudo apt-get install -y build-essential cmake clang llvm-dev jq
+              cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+              cmake --build build --parallel 2 --target oreslang-llvmc oreslang-rust-test-harness
+              ctest --test-dir build --show-only=json-v1 > build/named-call-tests.json
+              for name in native_shared_named_equals native_shared_named_mixed native_shared_named_positional native_shared_named_order_reject native_shared_named_unknown_reject native_shared_named_duplicate_reject native_shared_named_pair_reject; do
+                jq -e --arg name "$name" '.tests | any(.name == $name)' build/named-call-tests.json >/dev/null
+              done
+              # Print the actual diagnostic of the two pre-existing fixtures
+              # without altering their CTest expectations.
+              for fixture in named-call-mut-borrow-native.ores named-call-mut-borrow-after-loan-reject.ores; do
+                set +e
+                build/oreslang-llvmc "tests/fixtures/$fixture" >"$RUNNER_TEMP/llvm-fixture.out" 2>"$RUNNER_TEMP/llvm-fixture.err"
+                status=$?
+                set -e
+                printf '%s: diagnostic probe status=%s\n' "$fixture" "$status"
+                cat "$RUNNER_TEMP/llvm-fixture.err"
+              done
+              ctest --test-dir build -R '^native_(shared_named_|named_(call_|member_))' --output-on-failure --no-tests=error --timeout 180 --parallel 2
+              ;;
+            *) exit 1 ;;
+          esac
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git write-tree)" = "$SOURCE_TREE"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          git diff --exit-code HEAD --
+ --output-on-failure --no-tests=error
               ;;
             llvm-product)
               sudo apt-get update
