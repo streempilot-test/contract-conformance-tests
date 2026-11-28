@@ -12,18 +12,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - repo: atto-source.java
-            head: efa629079072e3cad80d2aa25175c43295b6e03c
-            lane: java
-            tree: 436bbb0f46b6c3da7808ce68f2033fdb3f45e423
           - repo: atto-source.cranelift
-            head: 0f5d1da82ff4bb1288c4091f9413e157d3390f5f
+            head: 228408808e6bed8da50ce3bae55cf7b1359ced44
             lane: crane-aot
-            tree: 2385631eb7b6c3edcd5770b38ffda1c7b44cb7d4
+            tree: 892be515bc9ad047a571bce9c12e2135a4782458
           - repo: atto-source.js
-            head: 928c8a533291746b54e861bca4872b2462377684
+            head: 732729c9262fb0b9d9e3a9c67447fb1dea519466
             lane: js
-            tree: 97eb19d2e49d9f0810d813aa0b02d903a2da01dd
+            tree: 54696cbeb69f41798e1ef341bdc228c0f02e95b6
+          - repo: atto-source.net
+            head: 2f40128a9812095764a2a1a69944df91a03193a8
+            lane: net-cil
+            tree: bf41d6b304603146ed84ed46ecbe13ecae80a011
     env:
       SOURCE_REPO: ${{ matrix.repo }}
       SOURCE_HEAD: ${{ matrix.head }}
@@ -35,7 +35,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$SOURCE_REPO:$SOURCE_HEAD:$SOURCE_TREE" in
-            atto-source.java:efa629079072e3cad80d2aa25175c43295b6e03c:436bbb0f46b6c3da7808ce68f2033fdb3f45e423|atto-source.cranelift:0f5d1da82ff4bb1288c4091f9413e157d3390f5f:2385631eb7b6c3edcd5770b38ffda1c7b44cb7d4|atto-source.js:928c8a533291746b54e861bca4872b2462377684:97eb19d2e49d9f0810d813aa0b02d903a2da01dd) ;;
+            atto-source.cranelift:228408808e6bed8da50ce3bae55cf7b1359ced44:892be515bc9ad047a571bce9c12e2135a4782458|atto-source.js:732729c9262fb0b9d9e3a9c67447fb1dea519466:54696cbeb69f41798e1ef341bdc228c0f02e95b6|atto-source.net:2f40128a9812095764a2a1a69944df91a03193a8:bf41d6b304603146ed84ed46ecbe13ecae80a011) ;;
             *) exit 1 ;;
           esac
           mkdir source
