@@ -1,0 +1,28 @@
+name: Atto sixteen-gate conditional refinement proof
+on:
+  push:
+    branches: [ci/atto-conditional-tail-proof-7abdcd0d]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact public proof and verify tree
+        run: |
+          set -euo pipefail
+          git init spec
+          git -C spec -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-spec.git 7abdcd0d338d72c02f19ef6849b4ada4dd685d2d
+          git -C spec checkout --detach FETCH_HEAD
+          test "$(git -C spec rev-parse HEAD)" = 7abdcd0d338d72c02f19ef6849b4ada4dd685d2d
+          test "$(git -C spec write-tree)" = 2381c942d2765489bb5fed7e87712978bcc3ae50
+          test -z "$(git -C spec status --porcelain)"
+      - name: Check symbolic refinement and earlier proof
+        working-directory: spec
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 --version
+          python3 formal/check-conditional-tail-refinement-v1.py
+          python3 formal/check-conditional-return-v1.py
