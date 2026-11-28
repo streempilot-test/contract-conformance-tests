@@ -1,0 +1,88 @@
+name: Atto exact callable parity candidates
+on:
+  push:
+    branches: [ci/atto-zero-gc-round-20261128]
+permissions:
+  contents: read
+jobs:
+  js:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.js.git 7c2e327c8b5efd11d0dca37ba3ca72e650a413a3
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 7c2e327c8b5efd11d0dca37ba3ca72e650a413a3
+          test "$(git -C source write-tree)" = 4495df6764807cd0b2bc228a29873b3512826d17
+          test -z "$(git -C source status --porcelain)"
+      - name: Required verification
+        working-directory: source
+        run: |
+          node --test tests/return-prefix-refinement.test.mjs tests/return-prefix-receiver-refinement.test.mjs tests/conditional-return-v1.test.mjs
+          npm test
+  java-abstract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git 8d3805b70e4ac9f443924471f82f386aafa6e72a
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 8d3805b70e4ac9f443924471f82f386aafa6e72a
+          test "$(git -C source write-tree)" = 9ac549b0d20d56bb92685473ebc8b652ee44d990
+          test -z "$(git -C source status --porcelain)"
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: graalvm
+          java-version: '25'
+      - name: Required verification
+        working-directory: source
+        run: |
+          mvn -B -ntp -DfailIfNoTests=true -Dtest=AbstractAritySignatureTest,RecursiveRecordParserTest clean test
+  java-nominal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git 1c073652db06f4677853a96a6a8919ae99a5b993
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 1c073652db06f4677853a96a6a8919ae99a5b993
+          test "$(git -C source write-tree)" = 8487cfb4666402bc4240ac150f1f6b8898bf526b
+          test -z "$(git -C source status --porcelain)"
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: graalvm
+          java-version: '25'
+      - name: Required verification
+        working-directory: source
+        run: |
+          mvn -B -ntp -DfailIfNoTests=true -Dtest=NominalContractReturnFirstTest,AbstractAritySignatureTest,RecursiveRecordParserTest clean test
+  java-structural:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git 1ca4e0bebaffeb137ad33984a75a06ece657f492
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 1ca4e0bebaffeb137ad33984a75a06ece657f492
+          test "$(git -C source write-tree)" = 03f59d0b46feb943264b2bf659c5bb1b153f0b84
+          test -z "$(git -C source status --porcelain)"
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: graalvm
+          java-version: '25'
+      - name: Required verification
+        working-directory: source
+        run: |
+          mvn -B -ntp -DfailIfNoTests=true -Dtest=StructuralAliasAngleReturnTest,RecursiveRecordParserTest clean test
