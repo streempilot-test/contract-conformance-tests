@@ -1,0 +1,30 @@
+name: Forge native actor heap allocation and SMT gate
+on:
+  push:
+    branches: [ci/atto-forge-heap-zero-alloc-8ec31297]
+permissions:
+  contents: read
+jobs:
+  heap:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Verify exact public tree
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.forge.git 8ec312973d87ed075d2b5fbfea9841f742cb73f8
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 8ec312973d87ed075d2b5fbfea9841f742cb73f8
+          test "$(git -C source write-tree)" = b7913c2542d07e38047dda9f92f3f37ee8bfe176
+          test -z "$(git -C source status --porcelain)"
+      - name: Execute allocator controls and SMT obligations
+        working-directory: source
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          bash verification/actor_heap_zero_alloc.sh
+          for cc in g++ clang++; do
+            "$cc" -std=c++20 -O2 -g -fsanitize=address,undefined -fno-sanitize-recover=all -pthread -I. verification/actor_arena_test.cpp -o "$RUNNER_TEMP/arena"
+            "$RUNNER_TEMP/arena"
+          done
