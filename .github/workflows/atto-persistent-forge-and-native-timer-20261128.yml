@@ -1,0 +1,57 @@
+name: Atto persistent Forge and native timer parity
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/atto-persistent-forge-and-native-timer-20261128.yml']
+permissions:
+  contents: read
+jobs:
+  forge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags https://github.com/atto-lang/atto-source.forge.git 1ae738313a5b2bf10329c8e2c3ccf7b2ebad03fc
+          git -C source checkout --detach 1ae738313a5b2bf10329c8e2c3ccf7b2ebad03fc
+          test "$(git -C source rev-parse HEAD)" = 1ae738313a5b2bf10329c8e2c3ccf7b2ebad03fc
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = af921c909ae83bcc885949466c74606a9ca1126d
+          cd source
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
+          cmake --build build --target forge_scalar scalar_emit_test -j2
+          ctest --test-dir build -R '^(scalar_emit_test|scalar_guest_pipeline)$' --output-on-failure --verbose --no-tests=error
+          grep -F 'FORGE_ARROW_NATIVE_GUEST_PASS positive=8 negative=6' build/Testing/Temporary/LastTest.log
+          # Change one expected result in a temporary test script, not source.
+          sed '0,/STREQUAL "42\\n"/s//STREQUAL "43\\n"/' tests/scalar_guest.cmake >/tmp/forge-wrong-oracle.cmake
+          test "$(git hash-object /tmp/forge-wrong-oracle.cmake)" != "$(git hash-object tests/scalar_guest.cmake)"
+          set +e
+          cmake -DROOT="$PWD" -DCXX="$(command -v c++)" -DFORGE="$PWD/build/forge_scalar" -DOUT_DIR=/tmp/forge-wrong-oracle -P /tmp/forge-wrong-oracle.cmake >/tmp/wrong.log 2>&1
+          rc=$?
+          set -e
+          cat /tmp/wrong.log
+          test "$rc" != 0
+          grep -F 'arrow 1 O0: wrong guest result' /tmp/wrong.log
+  native_timer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        cc: [gcc, clang]
+    steps:
+      - run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags https://github.com/atto-lang/atto-source.llvm.git eac9e0c9a14e6034355cb284e2bfe6ccaa00a0fc
+          git -C source checkout --detach eac9e0c9a14e6034355cb284e2bfe6ccaa00a0fc
+          test "$(git -C source rev-parse HEAD)" = eac9e0c9a14e6034355cb284e2bfe6ccaa00a0fc
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = e953048a12be5ef86a8f74465eb5ebc498c267db
+          cd source
+          for opt in O0 O2; do
+            ${{ matrix.cc }} -std=c11 -"$opt" -g -pthread -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -I src/main/cpp tests/native_timer_wheel_test.c src/main/cpp/oreslang/runtime/NativeTimerWheel.c src/main/cpp/oreslang/runtime/NativeTimerDriver.c -o /tmp/timer
+            ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 timeout 90s /tmp/timer | tee /tmp/timer.log
+            grep -F 'checksum=cdc3f321e0578fc5' /tmp/timer.log
+          done
