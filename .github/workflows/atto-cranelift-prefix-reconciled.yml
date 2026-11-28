@@ -1,0 +1,25 @@
+name: Reconciled Cranelift prefix and typed denial
+on:
+  push:
+    branches: [ci/atto-cranelift-prefix-reconciled-bbd14c36]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Verify exact public tree
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git bbd14c36ca0b63a2cc14da0032fa7c94e55d8edd
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = bbd14c36ca0b63a2cc14da0032fa7c94e55d8edd
+          test "$(git -C source write-tree)" = 4d36609a418b9d884a34a6e7fc9e6ea42b0066a8
+          test -z "$(git -C source status --porcelain)"
+      - name: Execute native prefixes, typed collection denial, conditional AOT
+        working-directory: source
+        run: |
+          cargo test --locked --test return_type_spellings --test safe_collection_admission_v1 --test conditional_return_aot -- --nocapture
+          cargo test --locked --all-targets --no-fail-fast
