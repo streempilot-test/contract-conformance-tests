@@ -1,0 +1,28 @@
+name: Atto affine conditional-return ownership model
+on:
+  push:
+    branches: [ci/atto-affine-conditional-proof-146cbe16]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact public spec
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-spec.git 146cbe166a0dff563f06cc6268fa1fb0ddd010ef
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 146cbe166a0dff563f06cc6268fa1fb0ddd010ef
+          test "$(git -C source write-tree)" = b98be5b5c0227490e2e8313803a6444d36fd5174
+          test -z "$(git -C source status --porcelain)"
+      - name: Check linear ownership model
+        working-directory: source
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          python3 formal/check-conditional-return-affine-cleanup-v1.py
+          python3 formal/check-conditional-tail-refinement-v1.py
+          python3 formal/check-conditional-return-v1.py
