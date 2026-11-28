@@ -1,0 +1,27 @@
+name: Atto reconciled nested-copy actual guest and regression
+on:
+  push:
+    branches: [ci/atto-copy-reconciled-579ef1cf-20261128]
+permissions:
+  contents: read
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Fetch exact public compiler tree
+        run: |
+          set -euo pipefail
+          git init compiler
+          cd compiler
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 579ef1cf0d6aca242aae127cc5d4da07c8c071bc
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 579ef1cf0d6aca242aae127cc5d4da07c8c071bc
+          test "$(git write-tree)" = d5c0e130d28d564a428893248481c890acb2bb8e
+          test -z "$(git status --porcelain)"
+      - name: Execute focused copy and conditional-return guest tests
+        working-directory: compiler
+        run: cargo test --locked --test copy_nested_immutable --test core_option_result_scalar -- --nocapture
+      - name: Full compiler regression
+        working-directory: compiler
+        run: cargo test --locked --all-targets --no-fail-fast
