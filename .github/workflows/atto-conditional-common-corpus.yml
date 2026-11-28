@@ -1,0 +1,32 @@
+name: Atto shared conditional-return boundary actual guests
+on:
+  push:
+    branches: [ci/atto-conditional-common-corpus-20261128]
+permissions:
+  contents: read
+jobs:
+  shared:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch and verify exact public inputs
+        run: |
+          set -euo pipefail
+          for item in 'atto-spec dce9a9d7c178a9f08c552af5eacde5d3424668f2 68a9882ef8c7cc6ec034999b2719fd47ad6036ac' 'atto-source.rs c1659a731b66317848833d884d43094bece51963 d63bd67221fe5c95c68cb7494dd345d2b6c808c7' 'atto-source.js 7e93287332bacee1ca887fdbb9d55a38cda69300 1223238ee088de54ffce2a5e622bf5b5450e9da9'; do
+            read -r repo sha tree <<< "$item"
+            git init "$repo"
+            cd "$repo"
+            git -c credential.helper= fetch --no-tags --depth=1 "https://github.com/atto-lang/$repo.git" "$sha"
+            git checkout --detach FETCH_HEAD
+            test "$(git rev-parse HEAD)" = "$sha"
+            test "$(git write-tree)" = "$tree"
+            test -z "$(git status --porcelain)"
+            cd ..
+          done
+      - name: Run common corpus against real JS compiler
+        run: node atto-spec/conformance/run-conditional-return-boundaries.mjs js atto-source.js/src/program-v2.mjs
+      - name: Build actual Rust CLI
+        working-directory: atto-source.rs
+        run: cargo build --locked --bin attoc
+      - name: Run common corpus against real Wasm guest compiler
+        run: node atto-spec/conformance/run-conditional-return-boundaries.mjs rust_wasm atto-source.rs/target/debug/attoc
