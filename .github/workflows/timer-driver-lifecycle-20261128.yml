@@ -1,0 +1,37 @@
+name: Atto native timer driver lifecycle
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/timer-driver-lifecycle-20261128.yml']
+permissions:
+  contents: read
+jobs:
+  timer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        cc: [gcc, clang]
+    steps:
+      - name: Fetch exact public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags https://github.com/atto-lang/atto-source.llvm.git db20158bacb6462e29cfa9ed0d7f25a4e6df1d67
+          git -C source checkout --detach db20158bacb6462e29cfa9ed0d7f25a4e6df1d67
+          test "$(git -C source rev-parse HEAD)" = db20158bacb6462e29cfa9ed0d7f25a4e6df1d67
+          git -C source rev-parse 'HEAD^{tree}'
+          test -z "$(git -C source status --porcelain)"
+      - name: Compile and execute lifecycle and conformance tests
+        env:
+          CC: ${{ matrix.cc }}
+        run: |
+          set -euo pipefail
+          cd source
+          for opt in O0 O2; do
+            "$CC" -std=c11 -"$opt" -g -pthread -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -I src/main/cpp tests/native_timer_wheel_test.c src/main/cpp/oreslang/runtime/NativeTimerWheel.c src/main/cpp/oreslang/runtime/NativeTimerDriver.c -o /tmp/atto-timer-test
+            ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 timeout 90s /tmp/atto-timer-test
+          done
+          test -z "$(git status --porcelain)"
