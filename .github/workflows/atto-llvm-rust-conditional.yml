@@ -1,0 +1,26 @@
+name: LLVM repository Rust frontend conditional return exact guests
+on:
+  push:
+    branches: [ci/atto-llvm-rust-conditional-12148158]
+permissions:
+  contents: read
+jobs:
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 12148158a0408ba36595edc0e7bdf9d8b9c44f10
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 12148158a0408ba36595edc0e7bdf9d8b9c44f10
+          test "$(git -C source write-tree)" = d114dce3825b3c2f361c6e9c0bcbb250e51549d6
+          test -z "$(git -C source status --porcelain)"
+      - name: Actual Wasm guests and frontend regression
+        working-directory: source
+        run: |
+          cargo test --locked --offline --manifest-path frontend/Cargo.toml --test conditional_return_v1 -- --nocapture
+          cargo test --locked --offline --manifest-path frontend/Cargo.toml --all-targets --no-fail-fast
+          cargo test --locked --offline --all-targets --no-fail-fast
