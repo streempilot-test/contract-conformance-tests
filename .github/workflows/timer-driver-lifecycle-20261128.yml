@@ -19,10 +19,10 @@ jobs:
           set -euo pipefail
           export GIT_TERMINAL_PROMPT=0
           git init source
-          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags https://github.com/atto-lang/atto-source.llvm.git db20158bacb6462e29cfa9ed0d7f25a4e6df1d67
-          git -C source checkout --detach db20158bacb6462e29cfa9ed0d7f25a4e6df1d67
-          test "$(git -C source rev-parse HEAD)" = db20158bacb6462e29cfa9ed0d7f25a4e6df1d67
-          git -C source rev-parse 'HEAD^{tree}'
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags https://github.com/atto-lang/atto-source.llvm.git 36e55df8d70fd322d2d7601911666b2013f9903d
+          git -C source checkout --detach 36e55df8d70fd322d2d7601911666b2013f9903d
+          test "$(git -C source rev-parse HEAD)" = 36e55df8d70fd322d2d7601911666b2013f9903d
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 22f825d0a791dfc07c0369f165b1a3e06784bd3e
           test -z "$(git -C source status --porcelain)"
       - name: Compile and execute lifecycle and conformance tests
         env:
@@ -34,4 +34,10 @@ jobs:
             "$CC" -std=c11 -"$opt" -g -pthread -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -I src/main/cpp tests/native_timer_wheel_test.c src/main/cpp/oreslang/runtime/NativeTimerWheel.c src/main/cpp/oreslang/runtime/NativeTimerDriver.c -o /tmp/atto-timer-test
             ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 timeout 90s /tmp/atto-timer-test
           done
+          wrap=()
+          for symbol in pthread_condattr_init pthread_condattr_setclock pthread_condattr_destroy pthread_mutex_init pthread_mutex_destroy pthread_cond_init pthread_cond_destroy pthread_create; do
+            wrap+=("-Wl,--wrap=$symbol")
+          done
+          "$CC" -std=c11 -O2 -g -pthread -Wall -Wextra -Wpedantic -Werror -I src/main/cpp tests/native_timer_driver_init_fault_test.c src/main/cpp/oreslang/runtime/NativeTimerWheel.c src/main/cpp/oreslang/runtime/NativeTimerDriver.c "${wrap[@]}" -o /tmp/atto-timer-fault
+          timeout 20s /tmp/atto-timer-fault
           test -z "$(git status --porcelain)"
