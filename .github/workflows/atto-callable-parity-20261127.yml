@@ -12,10 +12,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - repo: atto-source.llvm
+            head: 26ed03857982aee83c9848621c3a19e9f06cd810
+            lane: llvm-product
+            tree: 1e82839948423aa407a13c4fdd07df1014ad7d5f
           - repo: atto-source.rs
-            head: b2da4201a124f01c15a7149143c4b2cd0a576431
+            head: 2c72b47b9493882d7b0f0c69bc8878188357aa50
             lane: rust-pair-fields
-            tree: 9603ae76b4b2ba6e0012a3c80671d57696205dde
+            tree: 8b2fe36293daa0aa366b418fc79808dae21f3fcb
+          - repo: atto-source.js
+            head: 203df7a110f889a123c354458b8f263d14a71145
+            lane: js-factory
+            tree: 88f91adf4ddb5936a8dca661914909c0990834d0
     env:
       SOURCE_REPO: ${{ matrix.repo }}
       SOURCE_HEAD: ${{ matrix.head }}
@@ -27,7 +35,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$SOURCE_REPO:$SOURCE_HEAD:$SOURCE_TREE" in
-            atto-source.rs:b2da4201a124f01c15a7149143c4b2cd0a576431:9603ae76b4b2ba6e0012a3c80671d57696205dde) ;;
+            atto-source.llvm:26ed03857982aee83c9848621c3a19e9f06cd810:1e82839948423aa407a13c4fdd07df1014ad7d5f|atto-source.rs:2c72b47b9493882d7b0f0c69bc8878188357aa50:8b2fe36293daa0aa366b418fc79808dae21f3fcb|atto-source.js:203df7a110f889a123c354458b8f263d14a71145:88f91adf4ddb5936a8dca661914909c0990834d0) ;;
             *) exit 1 ;;
           esac
           mkdir source
