@@ -13,13 +13,17 @@ jobs:
       matrix:
         include:
           - repo: atto-source.java
-            head: 8cabf87a0c8ebfa5254d6dcc895507552c265160
+            head: efa629079072e3cad80d2aa25175c43295b6e03c
             lane: java
-            tree: 6a06a9e04f2cfe4d9bcb9d9c23a7a1f187d03c18
-          - repo: atto-source.net
-            head: bf71242c8e1717a13f27e7ef5be8962c8689e427
-            lane: net-cil
-            tree: 05907d6caa536fe0ec461fe43ee3eec4654637dc
+            tree: 436bbb0f46b6c3da7808ce68f2033fdb3f45e423
+          - repo: atto-source.cranelift
+            head: 0f5d1da82ff4bb1288c4091f9413e157d3390f5f
+            lane: crane-aot
+            tree: 2385631eb7b6c3edcd5770b38ffda1c7b44cb7d4
+          - repo: atto-source.js
+            head: 928c8a533291746b54e861bca4872b2462377684
+            lane: js
+            tree: 97eb19d2e49d9f0810d813aa0b02d903a2da01dd
     env:
       SOURCE_REPO: ${{ matrix.repo }}
       SOURCE_HEAD: ${{ matrix.head }}
@@ -31,7 +35,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$SOURCE_REPO:$SOURCE_HEAD:$SOURCE_TREE" in
-            atto-source.java:8cabf87a0c8ebfa5254d6dcc895507552c265160:6a06a9e04f2cfe4d9bcb9d9c23a7a1f187d03c18|atto-source.net:bf71242c8e1717a13f27e7ef5be8962c8689e427:05907d6caa536fe0ec461fe43ee3eec4654637dc) ;;
+            atto-source.java:efa629079072e3cad80d2aa25175c43295b6e03c:436bbb0f46b6c3da7808ce68f2033fdb3f45e423|atto-source.cranelift:0f5d1da82ff4bb1288c4091f9413e157d3390f5f:2385631eb7b6c3edcd5770b38ffda1c7b44cb7d4|atto-source.js:928c8a533291746b54e861bca4872b2462377684:97eb19d2e49d9f0810d813aa0b02d903a2da01dd) ;;
             *) exit 1 ;;
           esac
           mkdir source
@@ -65,6 +69,9 @@ jobs:
               node tests/callable_guest_execution.mjs
               cargo test --locked --all-targets --no-fail-fast
               ;;
+            crane-aot)
+              cargo test --locked --test named_aggregate_aot_allocations --test named_aggregate_guest --test linked_native_eight_args -- --nocapture
+              ;;
             cranelift)
               cargo test --locked --bin orescranelift linked_native:: -- --nocapture
               cargo test --locked --test named_aggregate_guest --test structural_ast_depth --test combined_scalar_features
@@ -80,7 +87,7 @@ jobs:
               ;;
             js)
               node --version
-              node --test tests/stored-static-product-apply.test.mjs tests/static-fnc-call-apply.test.mjs tests/named-argument-separators-v1.test.mjs tests/named-aggregate-type-inference.test.mjs
+              node --test tests/stored-heterogeneous-product-apply.test.mjs tests/stored-static-product-apply.test.mjs tests/static-fnc-call-apply.test.mjs tests/named-argument-separators-v1.test.mjs tests/named-aggregate-type-inference.test.mjs
               ;;
             java)
               export JAVA_HOME="$JAVA_HOME_21_X64"
