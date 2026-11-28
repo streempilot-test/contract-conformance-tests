@@ -12,10 +12,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - repo: atto-source.net
-            head: 127051042cdb5663e2f7c78c6d4cebacc9c9ec3b
-            lane: net-intrinsics
-            tree: 950ab8a6c365f1e682d64a75fdca4f17aa80729d
+          - repo: atto-source.forge
+            head: 336ae80839afa1f1ccfd14c31839400bb89537ab
+            lane: forge-verifier
+            tree: 7fc29d3c5b862db1a62d313150f980cdddc30634
     env:
       SOURCE_REPO: ${{ matrix.repo }}
       SOURCE_HEAD: ${{ matrix.head }}
@@ -27,7 +27,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$SOURCE_REPO:$SOURCE_HEAD:$SOURCE_TREE" in
-            atto-source.net:127051042cdb5663e2f7c78c6d4cebacc9c9ec3b:950ab8a6c365f1e682d64a75fdca4f17aa80729d) ;;
+            atto-source.forge:336ae80839afa1f1ccfd14c31839400bb89537ab:7fc29d3c5b862db1a62d313150f980cdddc30634) ;;
             *) exit 1 ;;
           esac
           mkdir source
@@ -47,6 +47,11 @@ jobs:
           case "$LANE" in
             net-intrinsics)
               bash scripts/test-cil-callable-intrinsics.sh
+              ;;
+            forge-verifier)
+              cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+              cmake --build build --parallel 2 --target native_call_slot_plan_test oresforge
+              ctest --test-dir build -R '^(native_call_slot_plan_test|oresforge_real_native_recursive_calls)$' --output-on-failure --no-tests=error -V
               ;;
             forge-named)
               cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
