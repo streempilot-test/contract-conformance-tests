@@ -12,14 +12,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - repo: atto-source.llvm
-            head: c07501671fee07687441113d67479705272f2917
-            lane: llvm-product
-            tree: 13694ddbe2878088560cfbfd57354b6f733bd55d
-          - repo: atto-source.forge
-            head: 818d0b8636151c95ff1c20ab7f4d1ecd29fb0708
-            lane: forge-named
-            tree: 09e11a4b12f1d1f215c1b58ca04b682ec7266a81
+          - repo: atto-source.net
+            head: 047934ff42d8810b7c55721645a5d7603d35bec4
+            lane: net-intrinsics
+            tree: 51d155bcaf364043a820a531ce6dd0957588f310
     env:
       SOURCE_REPO: ${{ matrix.repo }}
       SOURCE_HEAD: ${{ matrix.head }}
@@ -31,7 +27,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$SOURCE_REPO:$SOURCE_HEAD:$SOURCE_TREE" in
-            atto-source.llvm:c07501671fee07687441113d67479705272f2917:13694ddbe2878088560cfbfd57354b6f733bd55d|atto-source.forge:818d0b8636151c95ff1c20ab7f4d1ecd29fb0708:09e11a4b12f1d1f215c1b58ca04b682ec7266a81) ;;
+            atto-source.net:047934ff42d8810b7c55721645a5d7603d35bec4:51d155bcaf364043a820a531ce6dd0957588f310) ;;
             *) exit 1 ;;
           esac
           mkdir source
@@ -49,6 +45,9 @@ jobs:
         run: |
           set -euo pipefail
           case "$LANE" in
+            net-intrinsics)
+              bash scripts/test-cil-callable-intrinsics.sh
+              ;;
             forge-named)
               cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
               cmake --build build --parallel 2 --target oresforge
