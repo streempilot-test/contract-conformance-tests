@@ -1,0 +1,72 @@
+name: Atto public callable parity exact-head audit
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/atto-callable-parity-20261127.yml'
+permissions: {}
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.net
+            head: 198a72a7fa85d15ac0affae50586e9dd08e3b3eb
+            lane: net-intrinsics
+            tree: 26a14958849afbed6951fcf79a2c783b883cc59a
+    env:
+      SOURCE_REPO: ${{ matrix.repo }}
+      SOURCE_HEAD: ${{ matrix.head }}
+      LANE: ${{ matrix.lane }}
+      SOURCE_TREE: ${{ matrix.tree }}
+    steps:
+      - name: Anonymous public source fetch and exact physical Git identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$SOURCE_REPO:$SOURCE_HEAD:$SOURCE_TREE" in
+            atto-source.net:198a72a7fa85d15ac0affae50586e9dd08e3b3eb:26a14958849afbed6951fcf79a2c783b883cc59a) ;;
+            *) exit 1 ;;
+          esac
+          mkdir source
+          cd source
+          git init
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 "https://github.com/atto-lang/$SOURCE_REPO.git" "$SOURCE_HEAD"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git write-tree)" = "$SOURCE_TREE"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          git diff --exit-code HEAD --
+      - name: Execute scoped tests
+        shell: bash
+        working-directory: source
+        run: |
+          set -euo pipefail
+          case "$LANE" in
+            net-intrinsics)
+              bash scripts/test-cil-callable-intrinsics.sh
+              ;;
+            forge-verifier)
+              cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+              cmake --build build --parallel 2 --target native_call_slot_plan_test oresforge
+              ctest --test-dir build -R '^(native_call_slot_plan_test|oresforge_real_native_recursive_calls)$' --output-on-failure --no-tests=error -V
+              ;;
+            forge-named)
+              cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+              cmake --build build --parallel 2 --target oresforge
+              ctest --test-dir build -R '^oresforge_real_native_recursive_calls$' --output-on-failure --no-tests=error -V
+              ;;
+            llvm-product)
+              sudo apt-get update
+              sudo apt-get install -y build-essential cmake clang llvm-dev jq
+              cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+              cmake --build build --parallel 2 --target oreslang-llvmc oreslang-rust-test-harness
+              ctest --test-dir build -R '^native_(named_aggregate_types|shared_named_|named_(call_|member_))' --output-on-failure --no-tests=error --timeout 180 --parallel 2
+              ;;
+            *) exit 1 ;;
+          esac
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git write-tree)" = "$SOURCE_TREE"
+          git diff --exit-code HEAD --
