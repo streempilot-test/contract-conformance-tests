@@ -1,0 +1,142 @@
+name: Atto exact next parity and formal batch
+on:
+  push:
+    branches: [ci/atto-next-parity-20261128-1841]
+permissions:
+  contents: read
+jobs:
+  mailbox:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git f4f7734c7ca6798b055e49d4189203aacd138127
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = f4f7734c7ca6798b055e49d4189203aacd138127
+          test "$(git -C source write-tree)" = 40a1f053f1a6946177b317c6b03bd102a6377cb7
+          test -z "$(git -C source status --porcelain)"
+      - name: Required tests
+        working-directory: source
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 -smt2 verification/formal/mailbox-lifecycle-v1.smt2 > "$RUNNER_TEMP/proof.txt"
+          cat "$RUNNER_TEMP/proof.txt"
+          { for i in $(seq 1 9); do echo unsat; done; for i in $(seq 1 3); do echo sat; done; } > "$RUNNER_TEMP/expected.txt"
+          diff -u "$RUNNER_TEMP/expected.txt" "$RUNNER_TEMP/proof.txt"
+          cargo test --locked --test proxy_mailbox_ticket_v1 -- --nocapture
+          cargo test --locked --all-targets --no-fail-fast
+  fence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 3b63a88daa6f9ee298d954eaf67497a66de49d97
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 3b63a88daa6f9ee298d954eaf67497a66de49d97
+          test "$(git -C source write-tree)" = cc7858048153ae85d6f9ad78aea49d7b6b94a24c
+          test -z "$(git -C source status --porcelain)"
+      - name: Required tests
+        working-directory: source
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 -smt2 verification/formal/continuation-fence-v1.smt2 > "$RUNNER_TEMP/proof.txt"
+          cat "$RUNNER_TEMP/proof.txt"
+          { for i in $(seq 1 9); do echo unsat; done; for i in $(seq 1 3); do echo sat; done; } > "$RUNNER_TEMP/expected.txt"
+          diff -u "$RUNNER_TEMP/expected.txt" "$RUNNER_TEMP/proof.txt"
+          cargo test --locked exhaustive_small_fence_refinement -- --nocapture
+          cargo test --locked --all-targets --no-fail-fast
+  prefix:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git c5221adebee2cc0510c3ae1d81ee57db5109a83a
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = c5221adebee2cc0510c3ae1d81ee57db5109a83a
+          test "$(git -C source write-tree)" = 1a30022c696045eef5a91c45d92f7b84199e0505
+          test -z "$(git -C source status --porcelain)"
+      - name: Required tests
+        working-directory: source
+        run: |
+          cargo test --locked --test return_type_spellings -- --nocapture
+          cargo test --locked --all-targets --no-fail-fast
+  js:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.js.git ca2a90a7c83505c0e90110d705136261aba68594
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = ca2a90a7c83505c0e90110d705136261aba68594
+          test "$(git -C source write-tree)" = bd696780902b2d3aea7c3cfd5a6046f80284088c
+          test -z "$(git -C source status --porcelain)"
+      - name: Required tests
+        working-directory: source
+        run: |
+          node --test tests/return-prefix-refinement.test.mjs tests/conditional-return-v1.test.mjs
+          npm test
+  net:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git d5f6b24d563535a475167c32a2d794bdf74e18fa
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = d5f6b24d563535a475167c32a2d794bdf74e18fa
+          test "$(git -C source write-tree)" = 86de3c36e664f8309e1a6395cb0b9f7a4a412738
+          test -z "$(git -C source status --porcelain)"
+      - name: Required tests
+        working-directory: source
+        run: |
+          bash verification/native_return_prefix_v1.sh
+          bash ci/test-exact-trap-defer-stdout.sh coreclr
+          bash ci/test-exact-trap-defer-stdout.sh nativeaot
+          bash ci/test-task-inline-cil.sh
+  wasm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.wasm.git b35b93881bf11ddf7e324c0563827ab4ef74aec5
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = b35b93881bf11ddf7e324c0563827ab4ef74aec5
+          test "$(git -C source write-tree)" = 0df664a756d0a0b743bfb92bf71319689b57f31f
+          test -z "$(git -C source status --porcelain)"
+      - name: Required tests
+        working-directory: source
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang llvm-dev cmake ninja-build lld
+          git init "$RUNNER_TEMP/llvm"
+          git -C "$RUNNER_TEMP/llvm" -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 2d17cf9f03b869837da6fbedb250f78a836c754b
+          git -C "$RUNNER_TEMP/llvm" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/llvm" rev-parse HEAD)" = 2d17cf9f03b869837da6fbedb250f78a836c754b
+          test "$(git -C "$RUNNER_TEMP/llvm" write-tree)" = 5e0e959a826bfb01235238d30de744dde9d387c7
+          cmake -G Ninja -S "$RUNNER_TEMP/llvm" -B "$RUNNER_TEMP/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DLLVM_DIR="$(llvm-config --cmakedir)"
+          cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc --parallel 2
+          export ORESLANG_LLVM_COMPILER="$RUNNER_TEMP/build/oreslang-llvmc"
+          export ORESLANG_LLVM_COMPILER_SHA256="$(sha256sum "$ORESLANG_LLVM_COMPILER" | cut -d' ' -f1)"
+          export ORESLANG_LLVM_SOURCE_SHA=2d17cf9f03b869837da6fbedb250f78a836c754b
+          export ORESLANG_RETURN_FIRST_WASM_EXPECTED_HEAD=b35b93881bf11ddf7e324c0563827ab4ef74aec5
+          export ORESLANG_RETURN_FIRST_WASM_PARITY_REQUIRED=1
+          node --test tests/return-prefix-braced-wasm32-parity.test.mjs
