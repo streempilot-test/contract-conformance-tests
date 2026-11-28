@@ -12,10 +12,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - repo: atto-source.forge
-            head: d0b62ed7450b6c4edb6dc03f9bb7769ba2d0fce1
-            lane: forge-named
-            tree: 1752d2c75d6dd0c6f1e73719647cc261e11ede5a
+          - repo: atto-source.net
+            head: 127051042cdb5663e2f7c78c6d4cebacc9c9ec3b
+            lane: net-intrinsics
+            tree: 950ab8a6c365f1e682d64a75fdca4f17aa80729d
     env:
       SOURCE_REPO: ${{ matrix.repo }}
       SOURCE_HEAD: ${{ matrix.head }}
@@ -27,7 +27,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$SOURCE_REPO:$SOURCE_HEAD:$SOURCE_TREE" in
-            atto-source.forge:d0b62ed7450b6c4edb6dc03f9bb7769ba2d0fce1:1752d2c75d6dd0c6f1e73719647cc261e11ede5a) ;;
+            atto-source.net:127051042cdb5663e2f7c78c6d4cebacc9c9ec3b:950ab8a6c365f1e682d64a75fdca4f17aa80729d) ;;
             *) exit 1 ;;
           esac
           mkdir source
