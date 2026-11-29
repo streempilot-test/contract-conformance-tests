@@ -10,9 +10,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      EXPECTED_HEAD: '30e017722668e664038b2df34169211b1d2f3353'
-      EXPECTED_TREE: '580fd852201177145dc13186e6b5590be3f05a25'
-      EXPECTED_MAIN: '9d5c179fbd59af9ffe85838ccc497bbcdd37efeb'
+      EXPECTED_HEAD: '34baf37812489658efefc682b682dc6f280d6c5b'
+      EXPECTED_TREE: '0a43f6366ce1ca5fe71d58280788efd6d5499079'
+      EXPECTED_MAIN: '5801bcb9a66bf0b552d544c95cc266488749d0ca'
       GIT_TERMINAL_PROMPT: '0'
     steps:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
@@ -41,4 +41,4 @@ jobs:
           sha256sum "$RUNNER_TEMP/repo-policy/Cargo.lock"
           cargo test --manifest-path "$RUNNER_TEMP/repo-policy/Cargo.toml" --locked
           node --test verification/liveview-fingerprint-host/liveview_fingerprint_webcrypto.test.mjs
-          python3 verification/liveview-fingerprint-host/verify_tsv_against_fixture.py
+          python3 verification/liveview-fingerprint-host/verify_tsv_against_fixture.py contracts/v1/ores-liveview-event-fingerprint-v1.json verification/liveview-fingerprint-host/fingerprint-v1.tsv
