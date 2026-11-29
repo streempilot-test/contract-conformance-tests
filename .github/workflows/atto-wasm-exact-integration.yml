@@ -1,0 +1,50 @@
+name: Exact public Wasm host integration 397-398
+on:
+  push:
+    branches: [ci/atto-wasm-397-398-exact-6440fb36]
+permissions: {}
+jobs:
+  exact-wasm-host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GIT_TERMINAL_PROMPT: '0'
+      GIT_CONFIG_NOSYSTEM: '1'
+      GIT_CONFIG_GLOBAL: /dev/null
+      EXPECTED_HEAD: '6440fb36f7dcf1980a9fd5bc0804c06ff5044556'
+      EXPECTED_TREE: '28e1c19b008b6315623b37132fda5097822a6603'
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Verify toolchain
+        run: |
+          set -euo pipefail
+          node --version
+          sudo apt-get update -qq
+          sudo apt-get install -y clang lld
+          clang --version
+      - name: Fetch and authenticate public exact combined tree
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/atto-wasm"
+          cd "$RUNNER_TEMP/atto-wasm"
+          git init -q
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.wasm.git "$EXPECTED_HEAD"
+          test "$(git rev-parse FETCH_HEAD)" = "$EXPECTED_HEAD"
+          test "$(git rev-parse FETCH_HEAD^{tree})" = "$EXPECTED_TREE"
+          git checkout -q --detach FETCH_HEAD
+          git fsck --full --strict --no-reflogs
+          test -z "$(git status --porcelain)"
+          printf 'EXACT_HEAD=%s\nEXACT_TREE=%s\n' "$EXPECTED_HEAD" "$EXPECTED_TREE"
+      - name: Execute focused regression and bounded refinement tests
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/atto-wasm"
+          node --test tests/clients-scalar-sourceonly.test.mjs tests/tenant-worker-memory.test.mjs tests/tenant-lifecycle-refinement.test.mjs
+      - name: Execute entire host suite (no compiler guest parity claimed)
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/atto-wasm"
+          npm test
+          test -z "$(git status --porcelain --untracked-files=no)"
