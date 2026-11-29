@@ -10,8 +10,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      EXPECTED_HEAD: 'b3c08119b10c1e4ed8e08f06be072cb504215319'
-      EXPECTED_TREE: '264aed9890e1ac0720ec22072c4a09b7ba24e6c6'
+      EXPECTED_HEAD: '30e017722668e664038b2df34169211b1d2f3353'
+      EXPECTED_TREE: '580fd852201177145dc13186e6b5590be3f05a25'
       EXPECTED_MAIN: '9d5c179fbd59af9ffe85838ccc497bbcdd37efeb'
       GIT_TERMINAL_PROMPT: '0'
     steps:
@@ -35,4 +35,10 @@ jobs:
         run: |
           set -euo pipefail
           npm test
-          cargo test --manifest-path tools/repo-policy/Cargo.toml --locked
+          # Repo-policy has no committed Cargo.lock; resolve in a disposable copy.
+          cp -a tools/repo-policy "$RUNNER_TEMP/repo-policy"
+          cargo generate-lockfile --manifest-path "$RUNNER_TEMP/repo-policy/Cargo.toml"
+          sha256sum "$RUNNER_TEMP/repo-policy/Cargo.lock"
+          cargo test --manifest-path "$RUNNER_TEMP/repo-policy/Cargo.toml" --locked
+          node --test verification/liveview-fingerprint-host/liveview_fingerprint_webcrypto.test.mjs
+          python3 verification/liveview-fingerprint-host/verify_tsv_against_fixture.py
