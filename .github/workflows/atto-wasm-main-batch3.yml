@@ -10,9 +10,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      EXPECTED_HEAD: '34baf37812489658efefc682b682dc6f280d6c5b'
-      EXPECTED_TREE: '0a43f6366ce1ca5fe71d58280788efd6d5499079'
-      EXPECTED_MAIN: '5801bcb9a66bf0b552d544c95cc266488749d0ca'
+      EXPECTED_HEAD: '93c0fde8e15ff5c416db7e0fef232b3c3f59f154'
+      EXPECTED_TREE: '4f34f1b74dbd349e1e9e03a9d7bdd85fbd035172'
+      EXPECTED_MAIN: 'fca005e17b8cd3b4d0d5476a882c501fc7941dee'
       GIT_TERMINAL_PROMPT: '0'
     steps:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
@@ -42,3 +42,9 @@ jobs:
           cargo test --manifest-path "$RUNNER_TEMP/repo-policy/Cargo.toml" --locked
           node --test verification/liveview-fingerprint-host/liveview_fingerprint_webcrypto.test.mjs
           python3 verification/liveview-fingerprint-host/verify_tsv_against_fixture.py contracts/v1/ores-liveview-event-fingerprint-v1.json verification/liveview-fingerprint-host/fingerprint-v1.tsv
+          python3 contracts/v1/test_nominal_method_slot_abi_v1.py
+          python3 scripts/verify_serde_contract.py
+          python3 scripts/test_serde_contract.py
+          python3 scripts/test_messagepack_vectors.py
+          node --check scripts/browser-counted-worker.mjs
+          node --check scripts/verify-browser-worker-counted.mjs
