@@ -1,0 +1,40 @@
+name: Exact LLVM RT scratch proof and native refinement
+on:
+  push:
+    branches: [ci/atto-rt-scratch-1161]
+permissions:
+  contents: read
+jobs:
+  scratch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact public tree
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git e48642f86be1c583017cf4706cae8229e98ee4fe
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = e48642f86be1c583017cf4706cae8229e98ee4fe
+          test "$(git -C source write-tree)" = b2a72e78db4b5a380ef357dcf73c51704db471c1
+          test -z "$(git -C source status --porcelain)"
+      - name: Four native sanitizer configurations and SMT
+        working-directory: source
+        run: |
+          set -euo pipefail
+          for cc in gcc clang; do
+            cxx=g++
+            if [ "$cc" = clang ]; then cxx=clang++; fi
+            for opt in 1 2; do
+              flags=(-O"$opt" -g -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Isrc/main/cpp)
+              "$cc" -std=c11 "${flags[@]}" -c src/main/cpp/oreslang/runtime/RealtimeActorArena.c -o "$RUNNER_TEMP/arena.o"
+              "$cxx" -std=c++17 "${flags[@]}" tests/realtime_actor_arena_test.cpp "$RUNNER_TEMP/arena.o" -o "$RUNNER_TEMP/arena-test"
+              "$RUNNER_TEMP/arena-test" | tee "$RUNNER_TEMP/arena-log"
+              grep -Fx 'RT_SCRATCH_REFINEMENT cases=21450' "$RUNNER_TEMP/arena-log"
+            done
+          done
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 verification/formal/realtime-scratch-bounds-v1.smt2 | tee "$RUNNER_TEMP/actual"
+          printf 'unsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\n' > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
