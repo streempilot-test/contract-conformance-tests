@@ -1,0 +1,44 @@
+name: Atto Wasm main reconciliation batch 2
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/atto-wasm-main-batch2.yml']
+permissions:
+  contents: read
+jobs:
+  exact-main:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      EXPECTED_HEAD: '3dd5a6d02fd4ab4f9eeaf3f4634f88a1dd92b240'
+      EXPECTED_TREE: 'ebdcdfdcaa2049f858cddb2cc3e7aa2b65353628'
+      EXPECTED_MAIN: '164577044e83c981ac24a74ac4b46cd5dd4a3381'
+      GIT_TERMINAL_PROMPT: '0'
+      GIT_CONFIG_NOSYSTEM: '1'
+      GIT_CONFIG_GLOBAL: /dev/null
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Authenticate public exact tree
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git remote add origin https://github.com/atto-lang/atto-source.wasm.git
+          git fetch --no-tags origin "$EXPECTED_HEAD" "$EXPECTED_MAIN"
+          git checkout --detach "$EXPECTED_HEAD"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$EXPECTED_TREE"
+          git merge-base --is-ancestor "$EXPECTED_MAIN" HEAD
+          echo "QUALIFIED_HEAD=$EXPECTED_HEAD TREE=$EXPECTED_TREE"
+      - name: Real host suite and Rust fixture contract (not native compiler guest parity)
+        working-directory: source
+        run: |
+          set -euo pipefail
+          node --version
+          clang --version
+          rustc --version
+          npm test
+          rustc --edition=2021 --deny warnings --test tests/ownership_bang_fixture_contract.rs -o "$RUNNER_TEMP/ownership-contract"
+          "$RUNNER_TEMP/ownership-contract"
