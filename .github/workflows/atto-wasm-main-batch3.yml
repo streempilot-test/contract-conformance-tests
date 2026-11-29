@@ -10,8 +10,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      EXPECTED_HEAD: '5e4615d139301256b68acbd7013735e4493e9c95'
-      EXPECTED_TREE: '5d8ec7201f45931c4cbc9d851cb913eeeebec486'
+      EXPECTED_HEAD: 'b3c08119b10c1e4ed8e08f06be072cb504215319'
+      EXPECTED_TREE: '264aed9890e1ac0720ec22072c4a09b7ba24e6c6'
       EXPECTED_MAIN: '9d5c179fbd59af9ffe85838ccc497bbcdd37efeb'
       GIT_TERMINAL_PROMPT: '0'
     steps:
