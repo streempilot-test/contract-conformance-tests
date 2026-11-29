@@ -13,10 +13,10 @@ jobs:
         run: |
           set -euo pipefail
           git init source
-          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git e48642f86be1c583017cf4706cae8229e98ee4fe
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 3b7c856e0551e448f96c6d2e9abdab1fffee944c
           git -C source checkout --detach FETCH_HEAD
-          test "$(git -C source rev-parse HEAD)" = e48642f86be1c583017cf4706cae8229e98ee4fe
-          test "$(git -C source write-tree)" = b2a72e78db4b5a380ef357dcf73c51704db471c1
+          test "$(git -C source rev-parse HEAD)" = 3b7c856e0551e448f96c6d2e9abdab1fffee944c
+          test "$(git -C source write-tree)" = 0a59cc6f6607847a5829bfa6aadc8728494e1c66
           test -z "$(git -C source status --porcelain)"
       - name: Four native sanitizer configurations and SMT
         working-directory: source
