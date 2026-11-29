@@ -1,0 +1,38 @@
+name: Atto Wasm main reconciliation batch 3
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/atto-wasm-main-batch3.yml']
+permissions:
+  contents: read
+jobs:
+  exact-main:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      EXPECTED_HEAD: '5e4615d139301256b68acbd7013735e4493e9c95'
+      EXPECTED_TREE: '5d8ec7201f45931c4cbc9d851cb913eeeebec486'
+      EXPECTED_MAIN: '9d5c179fbd59af9ffe85838ccc497bbcdd37efeb'
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Authenticate public exact tree
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git remote add origin https://github.com/atto-lang/atto-source.wasm.git
+          git fetch --no-tags origin "$EXPECTED_HEAD" "$EXPECTED_MAIN"
+          git checkout --detach "$EXPECTED_HEAD"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$EXPECTED_TREE"
+          git merge-base --is-ancestor "$EXPECTED_MAIN" HEAD
+          echo "QUALIFIED_HEAD=$EXPECTED_HEAD TREE=$EXPECTED_TREE"
+      - name: Host suite and reference proofs
+        working-directory: source
+        run: |
+          set -euo pipefail
+          npm test
+          cargo test --manifest-path tools/repo-policy/Cargo.toml --locked
