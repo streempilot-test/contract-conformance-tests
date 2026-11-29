@@ -10,9 +10,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
-      EXPECTED_HEAD: '3dd5a6d02fd4ab4f9eeaf3f4634f88a1dd92b240'
-      EXPECTED_TREE: 'ebdcdfdcaa2049f858cddb2cc3e7aa2b65353628'
-      EXPECTED_MAIN: '164577044e83c981ac24a74ac4b46cd5dd4a3381'
+      EXPECTED_HEAD: 'bb77f4d0f7d55dcdad7f2e4ff2315de53ee1441b'
+      EXPECTED_TREE: 'e8050a4ae0e6d161bb739f85e4b9c80981e7a58f'
+      EXPECTED_MAIN: '7b0e6ac1a1c282fc4a52773eddc5268dedab4870'
       GIT_TERMINAL_PROMPT: '0'
       GIT_CONFIG_NOSYSTEM: '1'
       GIT_CONFIG_GLOBAL: /dev/null
