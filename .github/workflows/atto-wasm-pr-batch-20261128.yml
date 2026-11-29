@@ -1,0 +1,79 @@
+name: Atto Wasm exact PR stack host qualification
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/atto-wasm-pr-batch-20261128.yml']
+permissions:
+  contents: read
+jobs:
+  host:
+    name: host-pr-${{ matrix.pr }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        include:
+          - pr: 396
+            base: '5cc054c55b54ac9b8e942dfc1b6a3219b8dace22'
+            head: 'a4def276a76f0fd22a91f291a76d268700597ba2'
+          - pr: 149
+            base: '7413794204795ae829d81cf4991ffab6812232e3'
+            head: '4d5a8e2e914ee112485e056bf08cda4b3c52a9e1'
+          - pr: 144
+            base: 'dd598bd496e1ffc153ad1711f4e9874a26df6e18'
+            head: '8d2cd63a0a67958602e2bcef204c76bcbfdce400'
+          - pr: 138
+            base: 'f04ec24e0fdcb57ed8956cdf8ca5dcaa84716406'
+            head: 'b011292fba4d4103c6a32f67248f8938e2346bcf'
+          - pr: 133
+            base: '213e1fa43220922a7ed2acdf7b1538c7f974a349'
+            head: 'aa7e7c05371cdf5b2a82e8d5cb1479f00bfd00ec'
+          - pr: 131
+            base: '85f777c950fc74271d75f1231f45b503b2e317e7'
+            head: '394bdfa092f792114bf91aae1c5af05cb735c441'
+          - pr: 132
+            base: '85f777c950fc74271d75f1231f45b503b2e317e7'
+            head: '213e1fa43220922a7ed2acdf7b1538c7f974a349'
+          - pr: 136
+            base: 'f5ac8ae609846ab1667d87739b2a0e2ab3688534'
+            head: '99b0ee47f28ee4f8ddc1c03c3ce13a59d2fd9e9b'
+          - pr: 244
+            base: '0b8eab308bd6715dad344abd88527b00dd4a6b72'
+            head: '68f7c4ad2487e7e3976cb36e82567a82c96ecb70'
+          - pr: 254
+            base: '6e4c302c3366e1087f385b87384f5422ea1c12c2'
+            head: '99b16d89108f7c71415a3588450d82fb29d284ef'
+          - pr: 196
+            base: 'c56f0706b67e3e262dc9d1d7fd5a974e8b800f62'
+            head: '390e184ba3f0d3de3f4782b8fc43436cdf09b807'
+    env:
+      BASE: ${{ matrix.base }}
+      HEAD_SHA: ${{ matrix.head }}
+      GIT_TERMINAL_PROMPT: '0'
+      GIT_CONFIG_NOSYSTEM: '1'
+      GIT_CONFIG_GLOBAL: /dev/null
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Fetch public source and construct exact candidate
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git remote add origin https://github.com/atto-lang/atto-source.wasm.git
+          git fetch --no-tags origin "$BASE" "$HEAD_SHA"
+          git checkout --detach "$BASE"
+          test "$(git rev-parse HEAD)" = "$BASE"
+          test "$(git rev-parse "$HEAD_SHA^{commit}")" = "$HEAD_SHA"
+          git -c user.name=CI -c user.email=ci@example.invalid merge --no-commit --no-ff "$HEAD_SHA"
+          echo "QUALIFIED_BASE=$BASE QUALIFIED_HEAD=$HEAD_SHA CANDIDATE_TREE=$(git write-tree)"
+      - name: Execute host tests (guest gates separate)
+        working-directory: source
+        run: |
+          set -euo pipefail
+          node --version
+          clang --version
+          npm test
