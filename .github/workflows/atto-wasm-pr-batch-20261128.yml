@@ -1,0 +1,49 @@
+name: Atto Wasm exact PR stack host qualification
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/atto-wasm-pr-batch-20261128.yml']
+permissions:
+  contents: read
+jobs:
+  host:
+    name: host-pr-${{ matrix.pr }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        include:
+          - pr: 144
+            base: 'dd598bd496e1ffc153ad1711f4e9874a26df6e18'
+            head: '3dafe87b62408073aa19632aa0ebe5c3b5feb20d'
+    env:
+      BASE: ${{ matrix.base }}
+      HEAD_SHA: ${{ matrix.head }}
+      GIT_TERMINAL_PROMPT: '0'
+      GIT_CONFIG_NOSYSTEM: '1'
+      GIT_CONFIG_GLOBAL: /dev/null
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Fetch public source and construct exact candidate
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git remote add origin https://github.com/atto-lang/atto-source.wasm.git
+          git fetch --no-tags origin "$BASE" "$HEAD_SHA"
+          git checkout --detach "$BASE"
+          test "$(git rev-parse HEAD)" = "$BASE"
+          test "$(git rev-parse "$HEAD_SHA^{commit}")" = "$HEAD_SHA"
+          git -c user.name=CI -c user.email=ci@example.invalid merge --no-commit --no-ff "$HEAD_SHA"
+          echo "QUALIFIED_BASE=$BASE QUALIFIED_HEAD=$HEAD_SHA CANDIDATE_TREE=$(git write-tree)"
+      - name: Execute host tests (guest gates separate)
+        working-directory: source
+        run: |
+          set -euo pipefail
+          node --version
+          clang --version
+          npm test
