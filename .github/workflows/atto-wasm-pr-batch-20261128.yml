@@ -17,10 +17,7 @@ jobs:
         include:
           - pr: 144
             base: 'dd598bd496e1ffc153ad1711f4e9874a26df6e18'
-            head: '2ffc97df4328cf17545c7a66c2ce75c6941b1b1e'
-          - pr: 190
-            base: '4f0e63bf8407fa3012d6426c0c271c65d71e2a3a'
-            head: 'f05cf0b8cf496b4b916e30db99b3431b215ceb8c'
+            head: '3dafe87b62408073aa19632aa0ebe5c3b5feb20d'
     env:
       BASE: ${{ matrix.base }}
       HEAD_SHA: ${{ matrix.head }}
