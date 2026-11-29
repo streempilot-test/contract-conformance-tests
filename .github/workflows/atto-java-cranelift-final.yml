@@ -1,0 +1,53 @@
+name: Reconciled Java and native Cranelift qualification
+on:
+  push:
+    branches: [ci/atto-java-cranelift-20261128-final]
+permissions:
+  contents: read
+jobs:
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git c77ad83c6b2fe7a7323d4b2d5abaa7a942543eb7
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = c77ad83c6b2fe7a7323d4b2d5abaa7a942543eb7
+          test "$(git -C source write-tree)" = 938c9cd18a2d2c1db527586b9492ecc88161283d
+          test -z "$(git -C source status --porcelain)"
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: graalvm
+          java-version: '25'
+      - name: Required tests
+        working-directory: source
+        run: |
+          mvn -B -ntp -DfailIfNoTests=true -Dtest=NominalWrappedReturnFirstTest,NominalContractReturnFirstTest,AbstractAritySignatureTest,CallableReturnParserBoundaryTest,RecursiveRecordParserTest clean test
+  cranelift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 44d51e6e928f03e96b918b8c65e06a388c520558
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 44d51e6e928f03e96b918b8c65e06a388c520558
+          test "$(git -C source write-tree)" = b8cf2a0ef4b1b28f0fc23234c4cd11b5459a3f85
+          test -z "$(git -C source status --porcelain)"
+      - name: Required tests
+        working-directory: source
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 -smt2 verification/formal/receipt-gate-v1.smt2 > "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"
+          { for i in $(seq 1 8); do echo unsat; done; for i in $(seq 1 5); do echo sat; done; } > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          cargo test --locked --test proxy_receipt_gate_v1 --test proxy_mailbox_ticket_v1 --test return_prefix_linked_aot_noalloc -- --nocapture
+          cargo test --locked --all-targets --no-fail-fast
+          cargo clippy --locked --all-targets -- -D warnings
