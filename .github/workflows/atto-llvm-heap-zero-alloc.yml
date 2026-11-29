@@ -1,0 +1,26 @@
+name: LLVM native scalar heap allocation and quiescence gate
+on:
+  push:
+    branches: [ci/atto-llvm-heap-zero-alloc-53707f05]
+permissions:
+  contents: read
+jobs:
+  heap:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Verify exact public tree
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 53707f0529c5cc508247c3ea6e9ff3549ee46ae8
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 53707f0529c5cc508247c3ea6e9ff3549ee46ae8
+          test "$(git -C source write-tree)" = aea2f1ba74e7ed58d1ab5f5b7129b53bb964dd45
+          test -z "$(git -C source status --porcelain)"
+      - name: Execute allocator controls and SMT obligations
+        working-directory: source
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          bash ci/test_actor_heap_zero_alloc.sh
