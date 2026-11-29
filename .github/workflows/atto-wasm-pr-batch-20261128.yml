@@ -15,36 +15,12 @@ jobs:
       max-parallel: 6
       matrix:
         include:
-          - pr: 133
-            base: '213e1fa43220922a7ed2acdf7b1538c7f974a349'
-            head: 'c85e18a7b739afcb28afddc6a1932a82940469c2'
-          - pr: 194
-            base: '7b26a0e075bc85d4133d3392cde505823c1b0a7b'
-            head: '104b8df7aec84ef13617121473740fa8e8595778'
-          - pr: 195
-            base: 'bfb889c2fb39f78b783baae9c32fa6e1780ba6f8'
-            head: '5a7faa7af33e474e9c29e53bd33328919535f2ec'
+          - pr: 144
+            base: 'dd598bd496e1ffc153ad1711f4e9874a26df6e18'
+            head: '2ffc97df4328cf17545c7a66c2ce75c6941b1b1e'
           - pr: 190
             base: '4f0e63bf8407fa3012d6426c0c271c65d71e2a3a'
-            head: 'b34a82d3e39cad7227d785f94da1645d77d1c3d3'
-          - pr: 187
-            base: 'af250d9f2437c3aac4f80a81251fff87eed0bde1'
-            head: '4f0e63bf8407fa3012d6426c0c271c65d71e2a3a'
-          - pr: 185
-            base: 'c9cd51fc5cc88af2c7c8ebfc2a2fd69476dc5015'
-            head: 'af250d9f2437c3aac4f80a81251fff87eed0bde1'
-          - pr: 168
-            base: 'fdaee59b0836132136c01309b35b485c37c2e3c9'
-            head: '81d12d3e1775f920481cbf076c83b748d837e76b'
-          - pr: 189
-            base: '7b26a0e075bc85d4133d3392cde505823c1b0a7b'
-            head: '315ca5f8c0c0b545bee6115b59e17c32a1e8929a'
-          - pr: 192
-            base: '040076fe579252606739f01a737833881c107b9c'
-            head: 'bfb889c2fb39f78b783baae9c32fa6e1780ba6f8'
-          - pr: 146
-            base: 'e1573011bdd48764ffc0de7918e88d9be77d2182'
-            head: '1a24294478158e9f82e31216c9d59e39d0f6a60e'
+            head: 'f05cf0b8cf496b4b916e30db99b3431b215ceb8c'
     env:
       BASE: ${{ matrix.base }}
       HEAD_SHA: ${{ matrix.head }}
