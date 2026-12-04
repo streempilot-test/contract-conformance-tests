@@ -40,11 +40,11 @@ jobs:
         run: |
           set -euo pipefail
           git init source
-          GIT_TERMINAL_PROMPT=0 git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 2b588f4edf44f2b70bb1b3576e5a774853bb4b22
+          GIT_TERMINAL_PROMPT=0 git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 3feeefff3341c1915668471a7511621812efd4fe
           git -C source checkout --detach FETCH_HEAD
           cd source
-          test "$(git rev-parse HEAD)" = 2b588f4edf44f2b70bb1b3576e5a774853bb4b22
-          test "$(git hash-object formal/CancellationRegistrationIdentity.smt2)" = b55ce448b6b8c0e87a3c6992f60dd7e5e2e92305
+          test "$(git rev-parse HEAD)" = 3feeefff3341c1915668471a7511621812efd4fe
+          test "$(git hash-object formal/CancellationRegistrationIdentity.smt2)" = 69afe14d9cf8b6c89a72ab41420d7e1b1b9653ec
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
           sudo apt-get update
           sudo apt-get install -y z3
