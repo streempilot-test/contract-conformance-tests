@@ -1,0 +1,45 @@
+name: Atto Cranelift cleanup ordinal exact public source qualification
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/atto-cranelift-cleanup-440.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scalar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      SOURCE_SHA: 0320815f8cda9825fa9bfb6ebba0761e37af2c97
+      SOURCE_TREE: 13949997ba6193b17e92387ce49c971649263752
+    steps:
+      - name: Fetch exact public source without credentials
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git "$SOURCE_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git rev-parse HEAD:formal/cleanup-mask-equivalence-v1.smt2)" = fd9f7aa05dbf631cd6930c434f9670b5552e3126
+      - name: Compile and run exact Rust scalar helper debug and optimized
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          rustup toolchain install 1.88.0 --profile minimal
+          rustc +1.88.0 --edition=2024 -D warnings --test -C overflow-checks=yes src/cleanup_capture_map.rs -o "$RUNNER_TEMP/map-debug"
+          "$RUNNER_TEMP/map-debug" --nocapture
+          rustc +1.88.0 --edition=2024 -D warnings --test -O -C overflow-checks=yes src/cleanup_capture_map.rs -o "$RUNNER_TEMP/map-release"
+          "$RUNNER_TEMP/map-release" --nocapture
+      - name: Prove full-width mask equivalence and catch mutations
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 --version
+          z3 formal/cleanup-mask-equivalence-v1.smt2 | tee "$RUNNER_TEMP/proof.txt"
+          diff -u <(printf 'unsat\nunsat\nsat\nsat\n') "$RUNNER_TEMP/proof.txt"
