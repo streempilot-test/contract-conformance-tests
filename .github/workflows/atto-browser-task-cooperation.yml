@@ -1,0 +1,43 @@
+name: Atto browser task cooperation
+on:
+  push:
+    branches: [ci/atto-browser-task-cooperation-20261204]
+    paths: ['.github/workflows/atto-browser-task-cooperation.yml']
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.wasm
+          ref: 6da9d42c182e4be1580bfde4c54fe526b8acd543
+          path: host
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.rs
+          ref: e1655c03dabdf35aacf4e7125d099fa56edd6a9e
+          path: compiler
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          cd host
+          test "$(git rev-parse HEAD)" = "6da9d42c182e4be1580bfde4c54fe526b8acd543"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/browser-task-cooperation.test.mjs)" = d1df1b6c1fe56f6ff52c633bf0e92e6aaa2e31c2
+          cd ../compiler
+          test "$(git rev-parse HEAD)" = e1655c03dabdf35aacf4e7125d099fa56edd6a9e
+          git log -1 --format='COMPILER_HEAD_TREE %H %T'
+          rustup target add wasm32-unknown-unknown
+          cargo build --release --lib --target wasm32-unknown-unknown
+          export ATTO_BROWSER_SOURCE_ROOT="$PWD"
+          export ATTO_BROWSER_COMPILER="$PWD/target/wasm32-unknown-unknown/release/atto_compiler.wasm"
+          export ATTO_BROWSER_COMPILER_SHA256="$(sha256sum "$ATTO_BROWSER_COMPILER" | cut -d' ' -f1)"
+          export ATTO_TASK_COOP_BROWSER_REQUIRED=1
+          cd ../host
+          node --test tests/browser-task-cooperation.test.mjs | tee "$RUNNER_TEMP/receipt"
+          grep -F 'BROWSER_TASK_COOP_PASS turns=192 child_denials=16 cleanup_denials=1 recovery=1' "$RUNNER_TEMP/receipt"
+          git diff --exit-code HEAD
