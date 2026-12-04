@@ -36,11 +36,11 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-source.wasm
-          ref: 08d2c208bb3cfdd63154530b53b36b6c0114ed9d
+          ref: 5ea68bd1510c999ad31eecac5655a04993f8eb99
           persist-credentials: false
       - run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 08d2c208bb3cfdd63154530b53b36b6c0114ed9d
+          test "$(git rev-parse HEAD)" = 5ea68bd1510c999ad31eecac5655a04993f8eb99
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
           test "$(git hash-object src/tenant-vm.mjs)" = 540800ea620e248d5c355bc800e4bd4a32d1c79e
           test "$(git hash-object tests/tenant-vm.test.mjs)" = 1d5e74ce5d51ec97130391696153441e87715646
