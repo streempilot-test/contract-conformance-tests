@@ -1,0 +1,58 @@
+name: Atto WASM 470 restacked source host and CFG qualification
+on:
+  push:
+    branches: [ci/atto-wasm-470-restack-host-20261204]
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  EXPECTED_HEAD: 125f9c42715952ba171bfc6ca03d8a82782dd584
+  EXPECTED_TREE: 00849fa52c6bf8dac3bf9f9369e7d6a210dcdc52
+  PUBLIC_LLVM_HEAD: 50e504f038be7fbe8567ffc3a270a4405a8832eb
+  PUBLIC_LLVM_TREE: e50df4ae9924afb9ba93fb8aa35dbd7d682cc89c
+  LLVM_SOURCE_HEAD: 50e504f038be7fbe8567ffc3a270a4405a8832eb
+  LLVM_SOURCE_TREE: e50df4ae9924afb9ba93fb8aa35dbd7d682cc89c
+  ORESLANG_LLVM_COMPILER: ''
+  ORESLANG_LLVM_COMPILER_SHA256: ''
+  ORESLANG_LLVM_SOURCE_SHA: ''
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Fetch exact public source with no checkout credentials
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/wasm"
+          git -C "$RUNNER_TEMP/wasm" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.wasm.git "$EXPECTED_HEAD"
+          git -C "$RUNNER_TEMP/wasm" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/wasm" rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git -C "$RUNNER_TEMP/wasm" rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          git -C "$RUNNER_TEMP/wasm" log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test -z "$(git -C "$RUNNER_TEMP/wasm" status --porcelain --untracked-files=all)"
+      - name: Targeted host tests
+        working-directory: ${{ runner.temp }}/wasm
+        run: |
+          set -euo pipefail
+          node --test tests/checked-overflow-ir.test.mjs tests/borrow-mir-v1-contract.test.mjs tests/portable-host-link.test.mjs tests/perf_policy_source.test.mjs
+          python3 -m unittest discover -s tests -p test_backend_private_ci_contract.py -v
+          python3 -m unittest discover -s tests -p test_guest_capability_admission.py -v
+          git diff --exit-code HEAD
+      - name: Full host test suite
+        working-directory: ${{ runner.temp }}/wasm
+        run: |
+          set -euo pipefail
+          env -u ORESLANG_LLVM_COMPILER -u ORESLANG_LLVM_COMPILER_SHA256 -u ORESLANG_LLVM_SOURCE_SHA npm test
+      - name: Verify source identity after execution
+        if: always()
+        working-directory: ${{ runner.temp }}/wasm
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          git diff --exit-code HEAD
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
