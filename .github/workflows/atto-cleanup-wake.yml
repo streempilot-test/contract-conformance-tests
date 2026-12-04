@@ -1,0 +1,45 @@
+name: Atto authenticated cleanup wake candidate
+on:
+  push:
+    branches: [ci/atto-cleanup-wake-20261204]
+    paths: ['.github/workflows/atto-cleanup-wake.yml']
+permissions:
+  contents: read
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.rs
+          ref: c76f47ca75d3ce427f8eb888127fab02ca4610b4
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "c76f47ca75d3ce427f8eb888127fab02ca4610b4"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object verification/task-settlement-cas/src/lib.rs)" = a58995331d2eb88799b970290b560cfc041b8878
+          test "$(git hash-object verification/task-settlement-cas/src/inline_cleanup.rs)" = 18147acf55528c0db65cdac113055202fbbcbade
+          cd verification/task-settlement-cas
+          rustc --edition=2021 --test src/lib.rs -o "$RUNNER_TEMP/gate"
+          "$RUNNER_TEMP/gate"
+          cargo test --features loom
+          bash check-authority-boundary.sh
+          bash check-managed-inline-allocation.sh
+          git diff --exit-code HEAD
+      - name: Foreign wake mutation must fail
+        run: |
+          set -euo pipefail
+          cd verification/task-settlement-cas
+          sed -i 's/if receipt!=self.wake/if receipt.is_some()!=self.wake.is_some()/' src/lib.rs
+          rustc --edition=2021 --test src/lib.rs -o "$RUNNER_TEMP/mutant"
+          set +e
+          "$RUNNER_TEMP/mutant" --exact cleanup_wake_tests::stale_duplicate_cross_context_and_cross_generation_wakes > "$RUNNER_TEMP/mutant.log" 2>&1
+          rc=$?
+          set -e
+          cat "$RUNNER_TEMP/mutant.log"
+          test "$rc" -ne 0
+          grep -F 'foreign' "$RUNNER_TEMP/mutant.log"
+          git restore src/lib.rs
+          git diff --exit-code HEAD
