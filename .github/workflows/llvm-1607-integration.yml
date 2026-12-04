@@ -15,11 +15,11 @@ jobs:
         run: |
           set -euo pipefail
           git init source
-          GIT_TERMINAL_PROMPT=0 git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git be94bcc45ef8bff76450e11efe1f4e1c2d48f499
+          GIT_TERMINAL_PROMPT=0 git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git e1829406dc63698fc536827c941339ff3bb5f1b1
           git -C source checkout --detach FETCH_HEAD
           cd source
-          test "$(git rev-parse HEAD)" = be94bcc45ef8bff76450e11efe1f4e1c2d48f499
-          test "$(git rev-parse HEAD^{tree})" = 1411fa58c0701e0f91c8ba5271c32757755abb1e
+          test "$(git rev-parse HEAD)" = e1829406dc63698fc536827c941339ff3bb5f1b1
+          test "$(git rev-parse HEAD^{tree})" = 1caad5d8bde585651a1bbe37956072e9306ad4ae
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
           for cc in g++ clang++; do
             for opt in 1 2; do
@@ -39,10 +39,10 @@ jobs:
         run: |
           set -euo pipefail
           git init source
-          GIT_TERMINAL_PROMPT=0 git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git be94bcc45ef8bff76450e11efe1f4e1c2d48f499
+          GIT_TERMINAL_PROMPT=0 git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git e1829406dc63698fc536827c941339ff3bb5f1b1
           git -C source checkout --detach FETCH_HEAD
           cd source
-          test "$(git rev-parse HEAD^{tree})" = 1411fa58c0701e0f91c8ba5271c32757755abb1e
+          test "$(git rev-parse HEAD^{tree})" = 1caad5d8bde585651a1bbe37956072e9306ad4ae
           sudo apt-get update
           sudo apt-get install -y llvm-dev
           cmake -S . -B "$RUNNER_TEMP/build" -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
