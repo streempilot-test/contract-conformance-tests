@@ -1,0 +1,54 @@
+name: Critical gate scope exhaustion
+on:
+  push:
+    branches: [ci/llvm-1613-critical-scope-20261204]
+  pull_request:
+    paths: ['.github/workflows/llvm-1613-critical-scope.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Exact native critical gate and logical mutex
+        run: |
+          set -euo pipefail
+          git init source
+          GIT_TERMINAL_PROMPT=0 git -C source -c credential.helper= -c http.extraHeader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.llvm.git 821aa31344fbe6eaa5ecd4770f80e39d40c81a90
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 821aa31344fbe6eaa5ecd4770f80e39d40c81a90
+          test "$(git hash-object src/main/cpp/oreslang/runtime/CriticalGate.hpp)" = 77ef7ca39b9227b37bfea30a188b23763caf17e6
+          test "$(git hash-object tests/critical_gate_test.cpp)" = f426df1f002ccc27f91d39046cbdc3b12c2b2f59
+          test "$(git hash-object tests/logical_mutex_test.cpp)" = 8ca5410d96a66a81dc5c95fc25a13599dd7ee33f
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          for cc in g++ clang++; do
+            for opt in 1 2; do
+              for suite in critical_gate_test logical_mutex_test; do
+                "$cc" -std=c++17 -pthread -O"$opt" -g -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -I src/main/cpp "tests/$suite.cpp" -o "$RUNNER_TEMP/native"
+                timeout 60s "$RUNNER_TEMP/native"
+                echo "CRITICAL_SCOPE_PASS $cc O$opt $suite"
+              done
+            done
+          done
+          git diff --exit-code HEAD --
+  thread:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Exact ThreadSanitizer checks
+        run: |
+          set -euo pipefail
+          git init source
+          GIT_TERMINAL_PROMPT=0 git -C source -c credential.helper= -c http.extraHeader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.llvm.git 821aa31344fbe6eaa5ecd4770f80e39d40c81a90
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 821aa31344fbe6eaa5ecd4770f80e39d40c81a90
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          export TSAN_OPTIONS=halt_on_error=1:exitcode=66
+          for suite in critical_gate_test logical_mutex_test; do
+            g++ -std=c++17 -pthread -O1 -g -Wall -Wextra -Wpedantic -Werror -fsanitize=thread -fno-omit-frame-pointer -I src/main/cpp "tests/$suite.cpp" -o "$RUNNER_TEMP/native"
+            timeout 90s "$RUNNER_TEMP/native"
+            echo "CRITICAL_SCOPE_TSAN_PASS $suite"
+          done
