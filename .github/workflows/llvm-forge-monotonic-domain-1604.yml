@@ -1,0 +1,50 @@
+name: Native LLVM Forge monotonic domain parity
+on:
+  push:
+    branches: [ci/llvm-forge-monotonic-domain-1604-20261204]
+  pull_request:
+    paths: ['.github/workflows/llvm-forge-monotonic-domain-1604.yml']
+permissions:
+  contents: read
+jobs:
+  census:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch and execute exact native implementations
+        run: |
+          set -euo pipefail
+          for backend in llvm forge; do
+            if [ "$backend" = llvm ]; then
+              sha=742263c5884a00d241aec2f1f97739b3dddb0f54
+              header=src/main/cpp/oreslang/runtime/MonotonicDomainV1.hpp
+              testfile=tests/native_monotonic_domain_v1_test.cpp
+              hblob=7e900c4236594b2749b068a225329707c7c6cea0
+              tblob=a1fd7861d811db862ed00d22d7b1ca58d555fd97
+              include=src/main/cpp
+            else
+              sha=7cef6a4107a699462210b8cd399c2a8cd5016b60
+              header=runtime/MonotonicDomainV1.hpp
+              testfile=verification/monotonic_domain_v1_test.cpp
+              hblob=0ea6d5edf5bd3f988ddba5a9935c881fe1a423fa
+              tblob=a2fa122ccaef4c717f0e4fd7e96e97b3bc6c843e
+              include=.
+            fi
+            git init "$backend"
+            GIT_TERMINAL_PROMPT=0 git -C "$backend" -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 "https://github.com/atto-lang/atto-source.$backend.git" "$sha"
+            git -C "$backend" checkout --detach FETCH_HEAD
+            (
+              cd "$backend"
+              test "$(git rev-parse HEAD)" = "$sha"
+              test "$(git hash-object "$header")" = "$hblob"
+              test "$(git hash-object "$testfile")" = "$tblob"
+              git log -1 --format='SOURCE_HEAD_TREE %H %T'
+              for cc in g++ clang++; do
+                "$cc" -std=c++17 -pthread -O2 -g -fsanitize=address,undefined -fno-sanitize-recover=all -I "$include" "$testfile" -o "$RUNNER_TEMP/domain"
+                timeout 40s "$RUNNER_TEMP/domain" | tee "$RUNNER_TEMP/domain.out"
+                grep -Fx 'PASS DOMAIN_ISSUED=100000 BOUNDARY_ISSUED=64 BOUNDARY_DENIED=960 PERMANENT_DENIALS=100000' "$RUNNER_TEMP/domain.out"
+                echo "MONOTONIC_NATIVE_PARITY_PASS $backend $cc"
+              done
+              git diff --exit-code HEAD --
+            )
+          done
