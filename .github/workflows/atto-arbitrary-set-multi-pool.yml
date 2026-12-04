@@ -24,6 +24,9 @@ jobs:
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
           timeout 90s z3 -smt2 formal/MultiPoolArbitrarySet.smt2 2> "$RUNNER_TEMP/proof.err" | tee "$RUNNER_TEMP/proof.out"
           test ! -s "$RUNNER_TEMP/proof.err"
-          { for i in {1..10}; do echo unsat; done; for i in {1..4}; do echo sat; done; } | diff - "$RUNNER_TEMP/proof.out"
+          echo '--- exact solver transcript ---'
+          cat "$RUNNER_TEMP/proof.out"
+          echo '--- end transcript ---'
+          { for i in {1..10}; do echo unsat; done; for i in {1..4}; do echo sat; done; } | diff -u - "$RUNNER_TEMP/proof.out"
           echo 'ARBITRARY_SET_BASELINE_PASS 10 UNSAT 4 SAT'
           git diff --exit-code HEAD --
