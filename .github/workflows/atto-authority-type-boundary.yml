@@ -1,0 +1,25 @@
+name: Atto Rust authority compile boundary
+on:
+  push:
+    branches: [ci/atto-authority-type-boundary-20261204]
+    paths: ['.github/workflows/atto-authority-type-boundary.yml']
+permissions:
+  contents: read
+jobs:
+  authority:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.rs
+          ref: 4ac7966a3950c9678d7908161275515d8c003b03
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "4ac7966a3950c9678d7908161275515d8c003b03"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object verification/task-settlement-cas/src/lib.rs)" = 5bcf2520da2c1fc669ed79cd1f0251ceea1bf8f5
+          test "$(git hash-object verification/task-settlement-cas/check-authority-boundary.sh)" = e46ff2a0a35cf2e7b00fda9bec075de9a910c536
+          bash verification/task-settlement-cas/check-authority-boundary.sh
+          git diff --exit-code HEAD
