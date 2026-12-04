@@ -1,0 +1,24 @@
+name: Atto delayed wake reference replay
+on:
+  push:
+    branches: [ci/atto-delayed-wake-reference-20261203]
+    paths: ['.github/workflows/atto-delayed-wake-reference-20261203.yml']
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-platform-conformance
+          ref: 8f49e914dbde2416151801cb8e30aac620ce593f
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "8f49e914dbde2416151801cb8e30aac620ce593f"
+          test "$(git hash-object formal/task-delayed-wake-explore.mjs)" = f2144ec24348b3dd2717f3bec6d99436809fd87e
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node formal/task-delayed-wake-explore.mjs
+          git diff --exit-code HEAD
