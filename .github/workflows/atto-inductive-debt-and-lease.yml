@@ -34,7 +34,6 @@ jobs:
             )
           done <<'HEADS'
           forge 9179a3f9d274876cb8556faa817207e1c9d7f7c8
-          wasmtime 3a693b1fa33ac0a6ed617b7a7e82e3ddcdc6f25a
           cranelift 363a9e4978c454cca2ccb9edfdb5439e90abc37c
           js d8299a51323fcf98cac461fa80d5fad22cb8dfba
           wasm ce5c0e87efdd410ad90ec2d61878ff9ba7c8d473
