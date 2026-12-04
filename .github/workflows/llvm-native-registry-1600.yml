@@ -1,0 +1,36 @@
+name: LLVM native registry identity exhaustion
+on:
+  push:
+    branches: [ci/llvm-native-region-registry-1600-20261204]
+  pull_request:
+    paths: ['.github/workflows/llvm-native-registry-1600.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Exact public source and actual native registry suite
+        run: |
+          set -euo pipefail
+          git init source
+          GIT_TERMINAL_PROMPT=0 git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 5817b79b6dcac323c143e50988b07cd0f560fe95
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 5817b79b6dcac323c143e50988b07cd0f560fe95
+          test "$(git hash-object src/main/cpp/oreslang/runtime/NativeRegionRegistry.hpp)" = e976b10bd04067b5c0717561b7e23bab53248618
+          test "$(git hash-object tests/native_region_registry_test.cpp)" = 32df9c1169bd27eb633d6f1b8f16ccf786518e98
+          test "$(git hash-object src/main/cpp/oreslang/runtime/MonotonicDomainV1.hpp)" = 7e900c4236594b2749b068a225329707c7c6cea0
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          for cc in g++ clang++; do
+            "$cc" --version | head -1
+            for opt in 1 2; do
+              "$cc" -std=c++17 -pthread -O"$opt" -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -I src/main/cpp tests/native_region_registry_test.cpp -o "$RUNNER_TEMP/registry-test"
+              for i in $(seq 1 4); do
+                timeout 40s "$RUNNER_TEMP/registry-test"
+                echo "NATIVE_REGISTRY_PASS $cc O$opt repeat=$i"
+              done
+            done
+          done
+          git diff --exit-code HEAD --
