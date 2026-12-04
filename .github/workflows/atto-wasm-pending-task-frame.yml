@@ -1,0 +1,54 @@
+name: Atto exact pending task frame lifecycle qualification
+on:
+  push:
+    branches: [ci/atto-wasm-pending-task-frame-20261204]
+permissions:
+  contents: read
+jobs:
+  suspension:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Pin public test and compiler sources
+        run: |
+          set -euo pipefail
+          fetch_public() {
+            local repo="$1" head="$2" tree="$3" dst="$4"
+            git init -q "$dst"
+            git -C "$dst" -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 "https://github.com/atto-lang/$repo.git" "$head"
+            git -C "$dst" checkout --detach FETCH_HEAD
+            test "$(git -C "$dst" rev-parse HEAD)" = "$head"
+            test "$(git -C "$dst" rev-parse 'HEAD^{tree}')" = "$tree"
+            test -z "$(git -C "$dst" status --porcelain)"
+            printf 'PUBLIC_PIN %s %s %s\n' "$repo" "$head" "$tree"
+          }
+          fetch_public atto-source.wasm c74f2515a850321b8b39fd2ba1685d9f9bc088ca ee6207941ab3fc3f81c69450390c85a29fbf5022 "$RUNNER_TEMP/wasm"
+          fetch_public atto-source.rs d9b4fad3439edaf8c842cd15da0618f0f5d30ce8 89b971b7dd638106384294f701647af706cb1ca1 "$RUNNER_TEMP/rust"
+      - name: Build exact public Rust candidate to Wasm (not release approval)
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.85.1 --profile minimal
+          rustup target add wasm32-unknown-unknown --toolchain 1.85.1
+          cargo +1.85.1 build --manifest-path "$RUNNER_TEMP/rust/Cargo.toml" --locked --lib --release --target wasm32-unknown-unknown
+      - name: Execute suspension gate experimentally with exact fixture pins
+        working-directory: ${{ runner.temp }}/wasm
+        run: |
+          set -euo pipefail
+          compiler="$RUNNER_TEMP/rust/target/wasm32-unknown-unknown/release/atto_compiler.wasm"
+          digest="$(sha256sum "$compiler" | cut -d' ' -f1)"
+          echo "EXPERIMENTAL_PUBLIC_ARTIFACT_SHA256=$digest"
+          node scripts/verify-may-suspend-browser.mjs "$compiler" "$digest" "$RUNNER_TEMP/rust/tests/susp-may/v1" | tee "$RUNNER_TEMP/suspension.log"
+          node scripts/verify-pending-task-browser.mjs "$compiler" "$digest" | tee "$RUNNER_TEMP/pending.log"
+          grep -F '"normal_resume":64,"pending_close":64,"recycled":127,"stale_handle_rejects":8,"invalid_state_rejects":2' "$RUNNER_TEMP/pending.log"
+          grep -F '"pinned_positive":8,"pinned_negative":4,"extra_positive":1,"extra_negative":3' "$RUNNER_TEMP/suspension.log"
+          grep -F '"artifact_approval":"NOT_ESTABLISHED_BY_GATE"' "$RUNNER_TEMP/suspension.log"
+          test "$(sha256sum "$compiler" | cut -d' ' -f1)" = "$digest"
+          git diff --exit-code HEAD
+          git log -1 --format='WASM_SOURCE_HEAD_TREE_AFTER %H %T'
+          git -C "$RUNNER_TEMP/rust" diff --exit-code HEAD
+          git -C "$RUNNER_TEMP/rust" log -1 --format='RUST_SOURCE_HEAD_TREE_AFTER %H %T'
