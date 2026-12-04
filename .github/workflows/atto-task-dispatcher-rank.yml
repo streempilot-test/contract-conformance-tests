@@ -1,0 +1,31 @@
+name: Atto task dispatcher rank
+on:
+  push:
+    branches: [ci/atto-task-dispatcher-rank-20261204]
+    paths: ['.github/workflows/atto-task-dispatcher-rank.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-platform-conformance
+          ref: a548ca604fedba1f76840f48ead9577bb0c1840c
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "a548ca604fedba1f76840f48ead9577bb0c1840c"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/TaskDispatcherRank.smt2)" = 5fe7e32d0147fffb611e2238ba66a59d5e852c18
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -T:30 formal/TaskDispatcherRank.smt2 | tee "$RUNNER_TEMP/result"
+          { for i in {1..4}; do echo unsat; done; for i in {1..4}; do echo sat; done; } | diff - "$RUNNER_TEMP/result"
+          sed '/^(define-fun legal /s/(or budgeted (> target pc))/true/' formal/TaskDispatcherRank.smt2 > "$RUNNER_TEMP/mutant.smt2"
+          ! cmp -s formal/TaskDispatcherRank.smt2 "$RUNNER_TEMP/mutant.smt2"
+          z3 -T:30 "$RUNNER_TEMP/mutant.smt2" > "$RUNNER_TEMP/mutant.log"
+          test "$(sed -n '2p' "$RUNNER_TEMP/mutant.log")" = sat
+          echo TASK_DISPATCH_RANK_MUTANT_DETECTED
