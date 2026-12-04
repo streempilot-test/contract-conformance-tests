@@ -1,0 +1,54 @@
+name: Two task lease parity qualification
+on:
+  pull_request:
+    paths: ['.github/workflows/atto-two-task-lease-parity.yml']
+permissions: {}
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Exact public source and bounded reference verification
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          node --version
+          while read -r backend sha; do
+            dir="$RUNNER_TEMP/$backend"
+            git init -q "$dir"
+            (
+              cd "$dir"
+              git -c credential.helper= fetch --quiet --depth=1 "https://github.com/atto-lang/atto-source.$backend.git" "$sha"
+              git checkout --quiet --detach FETCH_HEAD
+              test "$(git rev-parse HEAD)" = "$sha"
+              git log -1 --format='SOURCE_HEAD_TREE %H %T'
+              model=formal/two-task-exclusive-lease-conservation.mjs
+              test "$(git hash-object "$model")" = fc9e922b799124a1aeba7473e0fbe7c444a18c0f
+              test "$(git hash-object .github/workflows/two-task-exclusive-lease-conservation.yml)" = 0f97159e0a9519a955ae1255bd2262805a319597
+              timeout 60s node "$model" | tee "$RUNNER_TEMP/$backend.log"
+              node --input-type=module - "$RUNNER_TEMP/$backend.log" <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const prefix='TWO_TASK_LEASE_CONSERVATION_PASS ';
+          const line=fs.readFileSync(process.argv[2],'utf8').trim();
+          assert.ok(line.startsWith(prefix));
+          const r=JSON.parse(line.slice(prefix.length));
+          assert.deepEqual(r.map(x=>x.mode),['reference','early-release','done-with-lease','done-without-receipt','stale-release']);
+          assert.deepEqual([r[0].states,r[0].edges,r[0].violations,r[0].terminalPatterns],[180,372,0,4]);
+          assert.deepEqual(r.slice(1).map(x=>x.violations),[60,20,60,24]);
+          for(const x of r.slice(1))assert.ok(x.first.trace.length>0);
+          JS
+              git diff --exit-code HEAD --
+              echo "TWO_TASK_PARITY_PASS $backend $sha"
+            )
+          done <<'HEADS'
+          java 9227360bc5bc52a9bf430c0556e3ba4ce0989486
+          rs 23d9abb3db453524fbccbc2715b3034e857a0785
+          llvm af2c7ceedc5931813551ea702d01a66a168c76c8
+          forge 218aadf2ecdc468a83b4c116f61998d757d3a248
+          wasm 5c5510a31adde993f0b42adced19835c6c665fb6
+          net 4e16a9800f212fc8775aed9006df55238de70014
+          cranelift 6caad543f2d46e5cd02c295b475be6fb8e33907c
+          js c14bdadb8211349a73933c80336db863a1f0ecc0
+          HEADS
