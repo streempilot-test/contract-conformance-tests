@@ -1,0 +1,398 @@
+name: Atto WASM 466 exact public source qualification
+on:
+  push:
+    branches: [ci/atto-wasm-466-20261204]
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  EXPECTED_HEAD: a6e8557640498006c8c56dd2481c899282b5fc75
+  EXPECTED_TREE: 74b9051f1844be97cbfe2d65acd4019d6d6c84a3
+  PUBLIC_LLVM_HEAD: 50e504f038be7fbe8567ffc3a270a4405a8832eb
+  PUBLIC_LLVM_TREE: e50df4ae9924afb9ba93fb8aa35dbd7d682cc89c
+  LLVM_SOURCE_HEAD: 50e504f038be7fbe8567ffc3a270a4405a8832eb
+  LLVM_SOURCE_TREE: e50df4ae9924afb9ba93fb8aa35dbd7d682cc89c
+  ORESLANG_LLVM_COMPILER: ''
+  ORESLANG_LLVM_COMPILER_SHA256: ''
+  ORESLANG_LLVM_SOURCE_SHA: ''
+jobs:
+  formal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Fetch exact public source with no checkout credentials
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/wasm"
+          git -C "$RUNNER_TEMP/wasm" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.wasm.git "$EXPECTED_HEAD"
+          git -C "$RUNNER_TEMP/wasm" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/wasm" rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git -C "$RUNNER_TEMP/wasm" rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          git -C "$RUNNER_TEMP/wasm" log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test -z "$(git -C "$RUNNER_TEMP/wasm" status --porcelain --untracked-files=all)"
+      - name: sampling-all-divisors 1
+        working-directory: ${{ runner.temp }}/wasm
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object core/perf_policy.atto)" = '5bec855275bac6313c209d951cc1d797149fa386'
+          test "$(git hash-object verification/formal/sampling-quotient-bounds.smt2)" = '655eddcd6685f371bdfc82e7e31a7e7750d79283'
+          test "$(git hash-object verification/formal/sampling-remainder-8-v1.smt2)" = '49066086c676180dc223da5224085557a1d54307'
+          test "$(git hash-object tests/sampling-all-divisors.cjs)" = '651a3c5914c4d0514f322167a2e9ac7e1b5f761e'
+          test "$(git hash-object tests/perf-policy-guarded-sampling-reference.cjs)" = '12501e6fb602e2c3ae9baa326e608aa4fc712650'
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3 clang lld
+          expected="$(printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat)"
+          for model in verification/formal/sampling-quotient-bounds.smt2 verification/formal/sampling-remainder-8-v1.smt2; do
+            actual="$(z3 -T:30 "$model")"
+            test "$actual" = "$expected"
+            printf '%s\n' "$model" "$actual"
+          done
+          test "$(git hash-object verification/formal/remainder-step-i64.smt2)" = '487e9a6b47e624f3b51d6a90cb3ec36db6b40fbb'
+          test "$(git hash-object verification/formal/remainder-induction.smt2)" = '51deae2bbc28f1b06568971e5b1aaef7cfd083f0'
+          actual="$(z3 -T:30 verification/formal/remainder-step-i64.smt2)"
+          expected="$(printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat)"
+          test "$actual" = "$expected"
+          printf '%s\n' "$actual"
+          actual="$(z3 -T:30 verification/formal/remainder-induction.smt2)"
+          expected="$(printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat)"
+          test "$actual" = "$expected"
+          printf '%s\n' "$actual"
+          test "$(git hash-object verification/formal/remainder-uniqueness.smt2)" = '50cf03dc94315affb3e33a9e1261e6041d0036c9'
+          actual="$(z3 -T:30 verification/formal/remainder-uniqueness.smt2)"
+          expected="$(printf '%s\n' unsat unsat unsat sat sat)"
+          test "$actual" = "$expected"
+          printf '%s\n' "$actual"
+          node tests/sampling-all-divisors.cjs
+          test "$(git hash-object tests/remainder_wasm.c)" = '100036308ef38f3c926219b49579e6497bcf1a58'
+          test "$(git hash-object tests/generate-vectors.cjs)" = 'f1d3ad14318a1a67ab7b5ad6c3b1155dc5ecb4d2'
+          test "$(git hash-object tests/verify-wasm.cjs)" = '6b26644eff1d5ff7754d8cc539afc50ad7acafb7'
+          work="$(mktemp -d "$RUNNER_TEMP/remainder-reference.XXXXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          cp tests/{remainder_wasm.c,generate-vectors.cjs,verify-wasm.cjs,perf-policy-guarded-sampling-reference.cjs} "$work/"
+          clang --version
+          for opt in 0 2; do
+            clang --target=wasm32 -O"$opt" -ffreestanding -fno-builtin -nostdlib -Wl,--no-entry -Wl,--strip-all -Wl,--export=remainder -Wl,--export=sample "$work/remainder_wasm.c" -o "$work/remainder-O$opt.wasm"
+          done
+          node "$work/generate-vectors.cjs" | node "$work/verify-wasm.cjs"
+          git diff --exit-code HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+      - name: perf-policy-bounds-proof 1
+        working-directory: ${{ runner.temp }}/wasm
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object core/perf_policy.atto)" = '5bec855275bac6313c209d951cc1d797149fa386'
+          test "$(git hash-object verification/formal/perf-policy-bounds-v1.smt2)" = '52d7dd918771a0202915e4344a54dcab31f42424'
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          actual="$(z3 -T:30 verification/formal/perf-policy-bounds-v1.smt2)"
+          expected="$(printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat)"
+          test "$actual" = "$expected"
+          printf '%s\n' "$actual"
+          echo 'PERF_POLICY_ABSTRACT_BOUNDS_PASS unsat=12 sat=5 NOT_COMPILER_LOWERING_EVIDENCE'
+          test "$(git hash-object verification/formal/perf-policy-guard-refinement-v1.smt2)" = '879c3a78dab9d1388de55b4050c3372277fc54fa'
+          actual="$(z3 -T:30 verification/formal/perf-policy-guard-refinement-v1.smt2)"
+          expected="$(printf '%s\n' unsat unsat unsat unsat sat sat sat)"
+          test "$actual" = "$expected"
+          printf '%s\n' "$actual"
+          echo 'PERF_POLICY_GUARD_REFINEMENT_PASS unsat=4 sat=3 ABSTRACT_ONLY'
+          git diff --exit-code HEAD
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+      - name: perf-policy-bounds-proof 2
+        working-directory: ${{ runner.temp }}/wasm
+        run: |
+          set -euo pipefail
+          test "$(git hash-object tests/perf-policy-guarded-sampling-reference.cjs)" = '12501e6fb602e2c3ae9baa326e608aa4fc712650'
+          node tests/perf-policy-guarded-sampling-reference.cjs
+          git diff --exit-code HEAD
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER_REFERENCE %H %T'
+      - name: checked-division-reference 1
+        working-directory: ${{ runner.temp }}/wasm
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          actual="$(z3 verification/formal/checked-signed-division-v1.smt2)"
+          expected="$(printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat sat)"
+          test "$actual" = "$expected"
+          printf '%s\n' "$actual"
+          echo 'DIVISION_ABSTRACT_MODEL_PASS unsat=6 sat=4'
+          actual="$(z3 verification/formal/signed-division-truncation-8-v1.smt2)"
+          expected="$(printf '%s\n' unsat unsat unsat unsat unsat sat sat sat sat)"
+          test "$actual" = "$expected"
+          printf '%s\n' "$actual"
+          echo 'DIVISION_REDUCED_WIDTH_MODEL_PASS width=8 unsat=5 sat=4'
+      - name: checked-division-reference 2
+        working-directory: ${{ runner.temp }}/wasm
+        run: |
+          set -euo pipefail
+          node --test tests/checked-signed-division-reference.test.mjs
+          git diff --exit-code HEAD
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+      - name: replay-stream-reference-smt 1
+        working-directory: ${{ runner.temp }}/wasm
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object contracts/replay_stream_v1/ReplayAckOrder.smt2)" = 65e65999bb4509a694942c3fa8371f02d0caec2f
+          test "$(git hash-object contracts/replay_stream_v1/replay_stream.atto)" = d223d1ac27c0684214173a8d87429f5aae5484ec
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          actual="$(timeout 30s z3 -smt2 contracts/replay_stream_v1/ReplayAckOrder.smt2)"
+          test "$actual" = "$(printf '%s\n' unsat unsat unsat unsat unsat sat sat)"
+          printf '%s\n' "$actual"
+          git diff --exit-code HEAD --
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+          echo 'REPLAY_ACK_REFERENCE_PASS; guest_executed=0'
+      - name: Verify source identity after execution
+        if: always()
+        working-directory: ${{ runner.temp }}/wasm
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          git diff --exit-code HEAD
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+  stategraph:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Fetch exact public source with no checkout credentials
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/wasm"
+          git -C "$RUNNER_TEMP/wasm" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.wasm.git "$EXPECTED_HEAD"
+          git -C "$RUNNER_TEMP/wasm" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/wasm" rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git -C "$RUNNER_TEMP/wasm" rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          git -C "$RUNNER_TEMP/wasm" log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test -z "$(git -C "$RUNNER_TEMP/wasm" status --porcelain --untracked-files=all)"
+      - name: StateGraph 1
+        working-directory: ${{ runner.temp }}/wasm
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          git diff --exit-code HEAD
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang lld llvm-dev cmake ninja-build
+      - name: StateGraph 2
+        working-directory: ${{ runner.temp }}/wasm
+        run: |
+          set -euo pipefail
+          if [[ -n "$ORESLANG_LLVM_COMPILER" || -n "$ORESLANG_LLVM_COMPILER_SHA256" || -n "$ORESLANG_LLVM_SOURCE_SHA" ]]; then
+            test -n "$ORESLANG_LLVM_COMPILER"
+            test -n "$ORESLANG_LLVM_COMPILER_SHA256"
+            test -n "$ORESLANG_LLVM_SOURCE_SHA"
+            echo 'COMPILER_MODE=configured'
+          else
+            export GIT_TERMINAL_PROMPT=0
+            git init "$RUNNER_TEMP/stategraph-llvm"
+            git -C "$RUNNER_TEMP/stategraph-llvm" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git "$PUBLIC_LLVM_HEAD"
+            git -C "$RUNNER_TEMP/stategraph-llvm" checkout --detach FETCH_HEAD
+            test "$(git -C "$RUNNER_TEMP/stategraph-llvm" rev-parse HEAD)" = "$PUBLIC_LLVM_HEAD"
+            test "$(git -C "$RUNNER_TEMP/stategraph-llvm" rev-parse 'HEAD^{tree}')" = "$PUBLIC_LLVM_TREE"
+            git -C "$RUNNER_TEMP/stategraph-llvm" log -1 --format='LLVM_SOURCE_HEAD_TREE %H %T'
+            cmake -G Ninja -S "$RUNNER_TEMP/stategraph-llvm" -B "$RUNNER_TEMP/stategraph-build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DLLVM_DIR="$(llvm-config --cmakedir)"
+            cmake --build "$RUNNER_TEMP/stategraph-build" --target oreslang-llvmc --parallel 2
+            compiler="$RUNNER_TEMP/stategraph-build/oreslang-llvmc"
+            digest="$(sha256sum "$compiler" | cut -d' ' -f1)"
+            printf 'ORESLANG_LLVM_COMPILER=%s\nORESLANG_LLVM_COMPILER_SHA256=%s\nORESLANG_LLVM_SOURCE_SHA=%s\n' "$compiler" "$digest" "$PUBLIC_LLVM_HEAD" >> "$GITHUB_ENV"
+            echo 'COMPILER_MODE=pinned-public-source'
+          fi
+      - name: StateGraph 3
+        working-directory: ${{ runner.temp }}/wasm
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          node scripts/stategraph-required-native.mjs
+          git diff --exit-code HEAD
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+      - name: Verify source identity after execution
+        if: always()
+        working-directory: ${{ runner.temp }}/wasm
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          git diff --exit-code HEAD
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+  vrtl:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Fetch exact public source with no checkout credentials
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/wasm"
+          git -C "$RUNNER_TEMP/wasm" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.wasm.git "$EXPECTED_HEAD"
+          git -C "$RUNNER_TEMP/wasm" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/wasm" rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git -C "$RUNNER_TEMP/wasm" rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          git -C "$RUNNER_TEMP/wasm" log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test -z "$(git -C "$RUNNER_TEMP/wasm" status --porcelain --untracked-files=all)"
+      - name: VRTL 1
+        working-directory: ${{ runner.temp }}/wasm
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='WASM_SOURCE_HEAD_TREE %H %T'
+          git diff --exit-code HEAD
+          test "$(git hash-object --no-filters tests/fixtures/vrtl-parity/admission.atto)" = 87cbbdcabc55fb25ffda29c54519769fd7f0a339
+          test "$(git hash-object --no-filters tests/fixtures/vrtl-parity/lifecycle.atto)" = b2e900250142f1d2b0a05d503427c1da5e1d5aec
+      - name: VRTL 2
+        working-directory: ${{ runner.temp }}/wasm
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/atto-llvm"
+          git -C "$RUNNER_TEMP/atto-llvm" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git "$LLVM_SOURCE_HEAD"
+          git -C "$RUNNER_TEMP/atto-llvm" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/atto-llvm" rev-parse HEAD)" = "$LLVM_SOURCE_HEAD"
+          test "$(git -C "$RUNNER_TEMP/atto-llvm" rev-parse 'HEAD^{tree}')" = "$LLVM_SOURCE_TREE"
+          git -C "$RUNNER_TEMP/atto-llvm" log -1 --format='LLVM_SOURCE_HEAD_TREE %H %T'
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang llvm-dev lld cmake ninja-build
+          cmake -G Ninja -S "$RUNNER_TEMP/atto-llvm" -B "$RUNNER_TEMP/atto-build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DLLVM_DIR="$(llvm-config --cmakedir)"
+          cmake --build "$RUNNER_TEMP/atto-build" --target oreslang-llvmc --parallel 2
+      - name: VRTL 3
+        working-directory: ${{ runner.temp }}/wasm
+        run: |
+          set -euo pipefail
+          export ORESLANG_LLVM_COMPILER="$RUNNER_TEMP/atto-build/oreslang-llvmc"
+          export ORESLANG_LLVM_COMPILER_SHA256="$(sha256sum "$ORESLANG_LLVM_COMPILER" | cut -d' ' -f1)"
+          export ATTO_VRTL_WASM_REQUIRED=1
+          printf 'LLVM_COMPILER_SHA256 %s\n' "$ORESLANG_LLVM_COMPILER_SHA256"
+          node --test tests/vrtl-shared-wasm32.test.mjs | tee "$RUNNER_TEMP/vrtl-result.tap"
+          grep -Fx '# skipped 0' "$RUNNER_TEMP/vrtl-result.tap"
+          grep -F 'VRTL_WASM32_GUEST admission result=42 blob=87cbbdcabc55fb25ffda29c54519769fd7f0a339' "$RUNNER_TEMP/vrtl-result.tap"
+          grep -F 'VRTL_WASM32_GUEST lifecycle result=42 blob=b2e900250142f1d2b0a05d503427c1da5e1d5aec' "$RUNNER_TEMP/vrtl-result.tap"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='WASM_SOURCE_HEAD_TREE_AFTER %H %T'
+          git diff --exit-code HEAD
+      - name: Verify source identity after execution
+        if: always()
+        working-directory: ${{ runner.temp }}/wasm
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          git diff --exit-code HEAD
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+  profiling-guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Fetch exact public source with no checkout credentials
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/wasm"
+          git -C "$RUNNER_TEMP/wasm" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.wasm.git "$EXPECTED_HEAD"
+          git -C "$RUNNER_TEMP/wasm" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/wasm" rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git -C "$RUNNER_TEMP/wasm" rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          git -C "$RUNNER_TEMP/wasm" log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test -z "$(git -C "$RUNNER_TEMP/wasm" status --porcelain --untracked-files=all)"
+      - name: Profiling guest 1
+        working-directory: ${{ runner.temp }}/wasm
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git rev-parse 'HEAD^{tree}'
+          git diff --exit-code HEAD
+      - name: Profiling guest 2
+        working-directory: ${{ runner.temp }}/wasm
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/atto-llvm"
+          git -C "$RUNNER_TEMP/atto-llvm" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 05a09fc1f66b26ce890e14dd85369ed4e289c989
+          git -C "$RUNNER_TEMP/atto-llvm" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/atto-llvm" rev-parse HEAD)" = "05a09fc1f66b26ce890e14dd85369ed4e289c989"
+          test "$(git -C "$RUNNER_TEMP/atto-llvm" rev-parse 'HEAD^{tree}')" = "ac9083bd212aa2e000d0715c4dab6b80a5f4b22b"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang llvm-dev lld cmake ninja-build
+          cmake -G Ninja -S "$RUNNER_TEMP/atto-llvm" -B "$RUNNER_TEMP/atto-build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DLLVM_DIR="$(llvm-config --cmakedir)"
+          cmake --build "$RUNNER_TEMP/atto-build" --target oreslang-llvmc --parallel 2
+      - name: Profiling guest 3
+        working-directory: ${{ runner.temp }}/wasm
+        run: |
+          set -euo pipefail
+          export ORESLANG_LLVM_COMPILER="$RUNNER_TEMP/atto-build/oreslang-llvmc"
+          export ORESLANG_LLVM_COMPILER_SHA256="$(sha256sum "$ORESLANG_LLVM_COMPILER" | cut -d' ' -f1)"
+          export ORESLANG_REQUIRE_REAL_COMPILER=1
+          node --test tests/perf_policy_guest.test.mjs
+      - name: Verify source identity after execution
+        if: always()
+        working-directory: ${{ runner.temp }}/wasm
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          git diff --exit-code HEAD
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Fetch exact public source with no checkout credentials
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/wasm"
+          git -C "$RUNNER_TEMP/wasm" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.wasm.git "$EXPECTED_HEAD"
+          git -C "$RUNNER_TEMP/wasm" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/wasm" rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git -C "$RUNNER_TEMP/wasm" rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          git -C "$RUNNER_TEMP/wasm" log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test -z "$(git -C "$RUNNER_TEMP/wasm" status --porcelain --untracked-files=all)"
+      - name: Targeted host tests
+        working-directory: ${{ runner.temp }}/wasm
+        run: |
+          set -euo pipefail
+          node --test tests/checked-overflow-ir.test.mjs tests/borrow-mir-v1-contract.test.mjs tests/portable-host-link.test.mjs tests/perf_policy_source.test.mjs
+          python3 -m unittest discover -s tests -p test_backend_private_ci_contract.py -v
+          python3 -m unittest discover -s tests -p test_guest_capability_admission.py -v
+          git diff --exit-code HEAD
+      - name: Full host test suite
+        working-directory: ${{ runner.temp }}/wasm
+        run: |
+          set -euo pipefail
+          npm test
+      - name: Verify source identity after execution
+        if: always()
+        working-directory: ${{ runner.temp }}/wasm
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          git diff --exit-code HEAD
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
