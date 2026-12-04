@@ -1,0 +1,71 @@
+name: Atto task settlement and frame provenance candidate
+on:
+  push:
+    branches: [ci/atto-task-settlement-provenance-20261203]
+    paths: ['.github/workflows/atto-task-provenance-20261203.yml']
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-platform-conformance
+          ref: 4f752de139fb170ba84c6c9562d66d48ea0121d9
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "4f752de139fb170ba84c6c9562d66d48ea0121d9"
+          test "$(git hash-object formal/task-settlement-explore.mjs)" = 82b5923856b15772e907d3216939ca2e0abf2f2b
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node formal/task-settlement-explore.mjs
+          git diff --exit-code HEAD
+  compiled:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.rs
+          ref: 8ad5d87a9f30109967435553d0bb6680da8e8c7a
+          persist-credentials: false
+          path: fixed
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.rs
+          ref: 4ea6cde733ac13d5bb5dd5eb84fb7d96139a66a0
+          persist-credentials: false
+          path: baseline
+      - name: Pin public compiler and regression bytes
+        run: |
+          set -euo pipefail
+          test "$(git -C fixed rev-parse HEAD)" = "8ad5d87a9f30109967435553d0bb6680da8e8c7a"
+          test "$(git -C baseline rev-parse HEAD)" = "4ea6cde733ac13d5bb5dd5eb84fb7d96139a66a0"
+          git -C fixed log -1 --format='SOURCE_HEAD_TREE %H %T'
+          git -C baseline log -1 --format='BASELINE_HEAD_TREE %H %T'
+          test "$(git -C fixed hash-object src/wasm.rs)" = 293a25930c861657de98f8c1a07c3869c7f645a9
+          test "$(git -C fixed hash-object src/wasm/task_runtime.rs)" = 11ff05222a6ff45cb8b8375f2b36464946fa09c4
+          test "$(git -C fixed hash-object tests/task_abi_v1.rs)" = f3c7b31b51ae9417d9488c164e71caf8e9d61d3c
+          rustc --version
+          node --version
+      - name: Original compiler must fail the identical regression
+        run: |
+          set -euo pipefail
+          cp fixed/tests/task_abi_v1.rs baseline/tests/task_abi_v1.rs
+          cd baseline
+          set +e
+          cargo test --locked --test task_abi_v1 task_handle_requires_an_allocated_frame_start -- --exact --nocapture > ../baseline.log 2>&1
+          status=$?
+          set -e
+          cat ../baseline.log
+          test "$status" -ne 0
+          grep -F 'Missing expected exception' ../baseline.log
+          grep -F 'atto_task_request' ../baseline.log
+      - name: Execute fixed compiler's real Wasm task ABI regressions
+        working-directory: fixed
+        run: |
+          set -euo pipefail
+          cargo test --locked --test task_abi_v1 -- --nocapture
+          git diff --exit-code HEAD
