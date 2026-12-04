@@ -40,12 +40,14 @@ jobs:
           HEADS
           git init -q "$RUNNER_TEMP/conformance"
           cd "$RUNNER_TEMP/conformance"
-          git -c credential.helper= fetch --quiet --depth=1 https://github.com/atto-lang/atto-platform-conformance.git d11fa4b5376746e578d7ea9321ab10dab3e5e224
+          git -c credential.helper= fetch --quiet --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 1f4335ba7b8834870344f8701d3647855cf804c2
           git checkout --quiet --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = d11fa4b5376746e578d7ea9321ab10dab3e5e224
+          test "$(git rev-parse HEAD)" = 1f4335ba7b8834870344f8701d3647855cf804c2
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
-          test "$(git hash-object formal/ExclusiveLeaseTaskInduction.smt2)" = 36a044428f4afee71ad07ee3f8a0c1c432f2adb5
-          timeout 60s z3 formal/ExclusiveLeaseTaskInduction.smt2 | tee "$RUNNER_TEMP/lease.log"
+          test "$(git hash-object formal/ExclusiveLeaseTaskInduction.smt2)" = 818dec947dc8eaf9573f938a93345aa46cb55f20
+          test "$(git hash-object .github/workflows/exclusive-lease-task-induction.yml)" = 30674232c77f1e822571a1fd3b3ff3602de276b0
+          timeout 60s z3 formal/ExclusiveLeaseTaskInduction.smt2 2> "$RUNNER_TEMP/lease.stderr" | tee "$RUNNER_TEMP/lease.log"
+          test ! -s "$RUNNER_TEMP/lease.stderr"
           python3 - "$RUNNER_TEMP/lease.log" <<'PY'
           import sys
           from pathlib import Path
