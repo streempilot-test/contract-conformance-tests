@@ -1,0 +1,49 @@
+name: Integrated capability and cleanup formal proofs
+on:
+  push:
+    branches: [ci/conformance-1228-proof-integration-20261204]
+  pull_request:
+    paths: ['.github/workflows/conformance-1228-proof-integration.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Exact four proof transcripts
+        run: |
+          set -euo pipefail
+          git init source
+          GIT_TERMINAL_PROMPT=0 git -C source -c credential.helper= -c http.extraHeader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-platform-conformance.git a8e82884eca097f1d8c42eb517442ba641c14eb3
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = a8e82884eca097f1d8c42eb517442ba641c14eb3
+          test "$(git rev-parse HEAD^{tree})" = 47b8e163ca43d5f68e9d153ca41290ff4dd2e2e7
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 --version
+          python3 - <<'PY'
+          import subprocess, pathlib, re
+          expected={
+            "DomainIdentityCas":("792f23a928c862966d2c87be3f6c85f0a4532954",5,3),
+            "RegistryReplayIdentity":("e0a68fce522e18b8899c152b360b6901fbfa2adc",5,3),
+            "StrictResourceOrder":("5bb8c0c9fd14b119c99bf2e74407367aaf473291",5,3),
+            "CancellationRegistrationIdentity":("69afe14d9cf8b6c89a72ab41420d7e1b1b9653ec",8,4),
+          }
+          for name,(blob,unsat,sat) in expected.items():
+              path=pathlib.Path("formal")/(name+".smt2")
+              assert subprocess.check_output(["git","hash-object",str(path)],text=True).strip()==blob
+              labels=re.findall(r'^\(echo "([^"]+ (?:UNSAT|SAT))"\)$',path.read_text(),re.M)
+              assert len(labels)==unsat+sat
+              assert sum(l.endswith(" UNSAT") for l in labels)==unsat
+              assert sum(l.endswith(" SAT") for l in labels)==sat
+              result=subprocess.run(["z3","-smt2",str(path)],capture_output=True,text=True,timeout=60,check=True)
+              assert not result.stderr
+              assert result.stdout.splitlines()==[v for l in labels for v in (l,l.split()[-1].lower())]
+              print(result.stdout,end="")
+              print(f"INTEGRATED_PROOF_PASS {name} {unsat} UNSAT {sat} SAT")
+          print("INTEGRATED_PROOFS_PASS 23 UNSAT 13 SAT")
+          PY
+          git diff --exit-code HEAD --
