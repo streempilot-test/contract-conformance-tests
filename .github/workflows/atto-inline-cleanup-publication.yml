@@ -1,0 +1,83 @@
+name: Atto inline cleanup and publication
+on:
+  push:
+    branches: [ci/atto-inline-cleanup-publication-20261204]
+    paths: ['.github/workflows/atto-inline-cleanup-publication.yml']
+permissions:
+  contents: read
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.rs
+          ref: 55194c6fbb6549868a2fdda993d89426be74204c
+          persist-credentials: false
+      - name: Execute typed capture rollback and authority composition
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 55194c6fbb6549868a2fdda993d89426be74204c
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object verification/task-settlement-cas/src/inline_cleanup.rs)" = 844ba9dbe56007294ab9ae313aabaf82e931109d
+          cd verification/task-settlement-cas
+          rustc --edition=2021 --test src/lib.rs -o "$RUNNER_TEMP/gate"
+          "$RUNNER_TEMP/gate"
+          cargo test --features loom
+          bash check-authority-boundary.sh
+          git diff --exit-code HEAD
+      - name: Forward destruction mutation must fail
+        run: |
+          set -euo pipefail
+          cd verification/task-settlement-cas
+          sed -i 's/self.fields\[self.count\].take()/self.fields[0].take()/' src/inline_cleanup.rs
+          rustc --edition=2021 --test src/lib.rs -o "$RUNNER_TEMP/mutant"
+          set +e
+          "$RUNNER_TEMP/mutant" --exact inline_cleanup::tests::every_partial_prefix_rolls_back_reverse > "$RUNNER_TEMP/mutant.log" 2>&1
+          rc=$?
+          set -e
+          cat "$RUNNER_TEMP/mutant.log"
+          test "$rc" -ne 0
+          grep -F 'assertion' "$RUNNER_TEMP/mutant.log"
+          git restore src/inline_cleanup.rs
+          git diff --exit-code HEAD
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.java
+          ref: e867a57664bfffe019810eec959b375c744a79cc
+          persist-credentials: false
+      - name: Actual cleanup scheduler
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = e867a57664bfffe019810eec959b375c744a79cc
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/test/java/dev/oreslang/runtime/CleanupAwareSchedulerCancellationTest.java)" = 7429f577fa30b7b8d94af07277d4e2a93337191a
+          if [[ -n "${JAVA_HOME_25_X64:-}" ]]; then export JAVA_HOME="$JAVA_HOME_25_X64"; export PATH="$JAVA_HOME/bin:$PATH"; fi
+          java -version
+          mvn -B -Dtest=CleanupAwareSchedulerCancellationTest test
+          git diff --exit-code HEAD
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-platform-conformance
+          ref: 8cbe5ae821bd4311b8a80707dab1b8a43901776e
+          persist-credentials: false
+      - name: Exact QF_LIA proof
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 8cbe5ae821bd4311b8a80707dab1b8a43901776e
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/InlineCleanupPublication.smt2)" = 7371a5de0fab3bc976d3688433ef9a940cba5abd
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -T:30 formal/InlineCleanupPublication.smt2 | tee "$RUNNER_TEMP/result"
+          { for i in {1..9}; do echo unsat; done; for i in {1..5}; do echo sat; done; } | diff - "$RUNNER_TEMP/result"
+          git diff --exit-code HEAD
