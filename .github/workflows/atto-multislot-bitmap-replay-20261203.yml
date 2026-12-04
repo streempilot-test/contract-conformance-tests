@@ -1,0 +1,70 @@
+name: Atto multislot TLC and merged bitmap browser replay
+on:
+  push:
+    branches: [ci/atto-multislot-bitmap-replay-20261203]
+    paths: ['.github/workflows/atto-multislot-bitmap-replay-20261203.yml']
+permissions:
+  contents: read
+jobs:
+  tlc:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-platform-conformance
+          ref: f9cc987e304dceb14f481806d67fbaae4206a353
+          persist-credentials: false
+      - name: Execute exact TLA+ model and negative controls
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "f9cc987e304dceb14f481806d67fbaae4206a353"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/TaskMultiSlotLifecycle.tla)" = 8d26c7030045498970f3424696e4c91739e3ec9e
+          test "$(git hash-object formal/TaskMultiSlotLifecycle.cfg)" = 9749ff04bf4fe803409d2163e3e42dad5f0b5e03
+          test "$(git hash-object formal/verify-task-multislot-tlc.sh)" = d513c4bbc2cfcd00b51368e7cb0c527d9f30c0ee
+          curl --fail --location --retry 2 https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar -o "$RUNNER_TEMP/tla2tools.jar"
+          echo "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  $RUNNER_TEMP/tla2tools.jar" | sha256sum -c -
+          bash formal/verify-task-multislot-tlc.sh "$RUNNER_TEMP/tla2tools.jar"
+          git diff --exit-code HEAD
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.rs
+          ref: 57ad827ccf9b7f76e6dae13af9b3e5d4a537fec6
+          path: rust
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.wasm
+          ref: 154d97806a882fbd41876bc5643bee08ec9f0f8f
+          path: consumer
+          persist-credentials: false
+      - name: Pin merged producer and consumer
+        run: |
+          set -euo pipefail
+          test "$(git -C rust rev-parse HEAD)" = "57ad827ccf9b7f76e6dae13af9b3e5d4a537fec6"
+          test "$(git -C consumer rev-parse HEAD)" = "154d97806a882fbd41876bc5643bee08ec9f0f8f"
+          git -C rust log -1 --format='PRODUCER_HEAD_TREE %H %T'
+          git -C consumer log -1 --format='CONSUMER_HEAD_TREE %H %T'
+          test "$(git -C rust hash-object src/wasm/task_runtime.rs)" = b87aa67bd9d5a87b43b649f516d1319b95497fe8
+          test "$(git -C consumer hash-object scripts/verify-pending-task-browser.mjs)" = ff1bc3fd74287ac679aabeac1cc44c70b6ca7b7f
+          rustup toolchain install 1.85.1 --profile minimal
+          rustup target add wasm32-unknown-unknown --toolchain 1.85.1
+      - name: Rebuild merged compiler and execute native task suite
+        run: |
+          set -euo pipefail
+          cargo +1.85.1 test --manifest-path rust/Cargo.toml --locked --test task_abi_v1
+          cargo +1.85.1 build --manifest-path rust/Cargo.toml --locked --lib --release --target wasm32-unknown-unknown
+      - name: Execute independent browser compiler guest gate
+        run: |
+          set -euo pipefail
+          compiler="$PWD/rust/target/wasm32-unknown-unknown/release/atto_compiler.wasm"
+          digest=$(sha256sum "$compiler" | cut -d' ' -f1)
+          cd consumer
+          node scripts/verify-pending-task-browser.mjs "$compiler" "$digest" | tee "$RUNNER_TEMP/receipt.json"
+          node --input-type=module -e 'import fs from "node:fs"; import assert from "node:assert/strict"; const x=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); for(const [k,v] of Object.entries({status:"PASS",normal_resume:64,pending_close:64,recycled:127,stale_handle_rejects:8,invalid_state_rejects:2,interior_frame_rejects:24,genuine_multi_frame_controls:24})) assert.equal(x[k],v,k);' "$RUNNER_TEMP/receipt.json"
+          git diff --exit-code HEAD
