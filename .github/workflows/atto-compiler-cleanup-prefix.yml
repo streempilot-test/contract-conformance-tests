@@ -1,0 +1,53 @@
+name: Atto actual compiler frame and cleanup prefix
+on:
+  push:
+    branches: [ci/atto-compiler-cleanup-prefix-20261204]
+    paths: ['.github/workflows/atto-compiler-cleanup-prefix.yml']
+permissions:
+  contents: read
+jobs:
+  compiler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.rs
+          ref: 577502b19702be7f4fd834564dea5f4c404ccfa0
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 577502b19702be7f4fd834564dea5f4c404ccfa0
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/wasm/task_runtime.rs)" = 2b5f76e076dac68265921217e63743bd3058beb0
+          cargo test --lib cleanup -- --nocapture
+          cargo test --test task_abi_v1 -- --nocapture
+          cargo build --bin attoc
+          git fetch --no-tags origin 7a6cfc1a4616f4d73da761b437865948087f722a
+          git worktree add --detach "$RUNNER_TEMP/base" 7a6cfc1a4616f4d73da761b437865948087f722a
+          (cd "$RUNNER_TEMP/base"; cargo build --bin attoc)
+          for fixture in tests/fixtures/task/*.atto; do
+            target/debug/attoc "$fixture" -o "$RUNNER_TEMP/new.wasm"
+            "$RUNNER_TEMP/base/target/debug/attoc" "$fixture" -o "$RUNNER_TEMP/old.wasm"
+            cmp "$RUNNER_TEMP/new.wasm" "$RUNNER_TEMP/old.wasm"
+            echo "BYTE_IDENTICAL $fixture"
+          done
+          git diff --exit-code HEAD
+  prefix:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.rs
+          ref: e4841b8d1bbdb150649533d52641415704a8470c
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = e4841b8d1bbdb150649533d52641415704a8470c
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/defer_recover_guest.mjs)" = e9d1b6ab05b5d48e8099fff61038d16ad05387f4
+          cargo build --bin attoc
+          cargo test --test preview_defer_recover
+          node tests/defer_recover_guest.mjs
+          git diff --exit-code HEAD
