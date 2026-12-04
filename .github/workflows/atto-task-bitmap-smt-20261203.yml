@@ -1,0 +1,30 @@
+name: Atto bitmap arithmetic SMT replay
+on:
+  push:
+    branches: [ci/atto-task-bitmap-smt-20261203]
+    paths: ['.github/workflows/atto-task-bitmap-smt-20261203.yml']
+permissions:
+  contents: read
+jobs:
+  smt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-platform-conformance
+          ref: c86fd0773467866b5218096247d100959da233d2
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "c86fd0773467866b5218096247d100959da233d2"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/TaskBitmapAddress.smt2)" = 66db90744affa33566f5dce6316fe612cdf58c06
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          actual="$(z3 -T:30 formal/TaskBitmapAddress.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$(printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat)"
+          git diff --exit-code HEAD
+          echo 'TASK_BITMAP_ARITHMETIC_PASS unsat=8 sat=3 guest_executed=0'
