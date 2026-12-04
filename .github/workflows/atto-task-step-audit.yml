@@ -1,0 +1,40 @@
+name: Atto typed task dispatcher graph
+on:
+  push:
+    branches: [ci/atto-task-step-audit-20261204]
+    paths: ['.github/workflows/atto-task-step-audit.yml']
+permissions:
+  contents: read
+jobs:
+  compiler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.rs
+          ref: 3b88a6558a9025ae448bd0b391dbb99a176b504c
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "3b88a6558a9025ae448bd0b391dbb99a176b504c"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/check/task_plan.rs)" = 611f5a4b90c36fac251cff044c1ed4f52e53e2c2
+          cargo test --lib step_graph_audit_tests -- --nocapture
+          cargo test --test task_abi_v1
+          cargo test --lib cleanup
+          cargo test --test preview_defer_recover
+          git diff --exit-code HEAD
+      - name: Missing monotone edge guard mutation
+        run: |
+          set -euo pipefail
+          sed -i 's/if !budgeted \&\& target <= pc/if false \&\& !budgeted \&\& target <= pc/' src/check/task_plan.rs
+          set +e
+          cargo test --lib exhaustively_check_small_jump_graphs > "$RUNNER_TEMP/mutant.log" 2>&1
+          rc=$?
+          set -e
+          cat "$RUNNER_TEMP/mutant.log"
+          test "$rc" -ne 0
+          grep -F 'assertion' "$RUNNER_TEMP/mutant.log"
+          git restore src/check/task_plan.rs
+          git diff --exit-code HEAD
