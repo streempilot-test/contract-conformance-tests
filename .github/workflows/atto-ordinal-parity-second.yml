@@ -1,0 +1,98 @@
+name: Atto cleanup ordinal parity second matrix
+on:
+  push:
+    branches: [ci/atto-ordinal-parity-second-20261204]
+    paths: ['.github/workflows/atto-ordinal-parity-second.yml']
+permissions:
+  contents: read
+jobs:
+  forge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.forge
+          ref: 0e739d31fbfd0d1c3e4bd44aa657c500f453e5dc
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 0e739d31fbfd0d1c3e4bd44aa657c500f453e5dc
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object shared/oreslang/runtime/CleanupCaptureMap.hpp)" = b35e6ca88c74c050da7fb89ebe87bb540227a281
+          test "$(git hash-object tests/cleanup_capture_map_parity.cpp)" = 88e16f3e444e96203b8ec541dff45b1f41fe4799
+          for cxx in g++ clang++; do
+            "$cxx" -std=c++17 -O2 -Wall -Wextra -Werror -Ishared/oreslang/runtime tests/cleanup_capture_map_parity.cpp -o "$RUNNER_TEMP/map"
+            "$RUNNER_TEMP/map"
+          done
+          clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Ishared/oreslang/runtime tests/cleanup_capture_map_parity.cpp -o "$RUNNER_TEMP/map"
+          "$RUNNER_TEMP/map"
+          git diff --exit-code HEAD
+  wasm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.wasm
+          ref: 2b9475e00018e15a7bb8236579bbca73c5a071cb
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 2b9475e00018e15a7bb8236579bbca73c5a071cb
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/cleanup-capture-map.mjs)" = 62c9da9adaa8f56ab7987b39125443bbb2ce25f9
+          test "$(git hash-object tests/cleanup-capture-map.test.mjs)" = b90574b11b7bb84ce8c6c0512f01c331a11b18df
+          node --test tests/cleanup-capture-map.test.mjs
+          git diff --exit-code HEAD
+  cranelift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.cranelift
+          ref: 99a2a8769fdf91454f1faaaf8cfb46b7ec5f496e
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 99a2a8769fdf91454f1faaaf8cfb46b7ec5f496e
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object verification/cleanup-ordinal/capture_map.rs)" = 4d6d6e15a34f62248120a2177c2723824bacb0f2
+          for opt in 0 2; do
+            rustc --edition=2024 -Dwarnings -C overflow-checks=yes -C opt-level="$opt" verification/cleanup-ordinal/main.rs -o "$RUNNER_TEMP/map"
+            "$RUNNER_TEMP/map"
+          done
+          git diff --exit-code HEAD
+  net:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            rid: linux-x64
+          - os: windows-2025
+            rid: win-x64
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.net
+          ref: b0fa1210bf46ccc62155e462535733eb4d602dec
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = b0fa1210bf46ccc62155e462535733eb4d602dec
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object verification/Ores.Net.CleanupCaptureMapProbe/CleanupCaptureMap.cs)" = e6f3b47e6cb685a08af53b24fdaa28549318b90f
+          project=verification/Ores.Net.CleanupCaptureMapProbe/Ores.Net.CleanupCaptureMapProbe.csproj
+          dotnet run -c Release --project "$project" -p:PublishAot=false
+          dotnet publish "$project" -c Release -r ${{ matrix.rid }} -o "$RUNNER_TEMP/cleanup-map"
+          exe="$RUNNER_TEMP/cleanup-map/Ores.Net.CleanupCaptureMapProbe"
+          if [[ "${{ matrix.rid }}" == win-x64 ]]; then exe="$exe.exe"; fi
+          "$exe"
+          git diff --exit-code HEAD
