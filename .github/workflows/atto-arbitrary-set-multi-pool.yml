@@ -1,0 +1,37 @@
+name: Arbitrary-set multi-pool qualification
+on:
+  pull_request:
+    paths: ['.github/workflows/atto-arbitrary-set-multi-pool.yml']
+permissions: {}
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact public model and run solver with strict transcript
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          git init -q "$RUNNER_TEMP/conformance"
+          cd "$RUNNER_TEMP/conformance"
+          git -c credential.helper= fetch --quiet --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 39d8d6a52d0b94efe7d0afa58e7c5119c9695873
+          git checkout --quiet --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 39d8d6a52d0b94efe7d0afa58e7c5119c9695873
+          test "$(git hash-object formal/MultiPoolArbitrarySet.smt2)" = 7029f9b6c9b220901f10f5c34a4cfd0127c9e904
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          set +e
+          timeout 90s z3 -smt2 formal/MultiPoolArbitrarySet.smt2 > "$RUNNER_TEMP/proof.out" 2> "$RUNNER_TEMP/proof.err"
+          rc=$?
+          set -e
+          echo "--- solver stdout (rc=$rc) ---"
+          cat "$RUNNER_TEMP/proof.out"
+          echo "--- solver stderr ---"
+          cat "$RUNNER_TEMP/proof.err"
+          test "$rc" -eq 0
+          test ! -s "$RUNNER_TEMP/proof.err"
+          { for i in {1..10}; do echo unsat; done; for i in {1..4}; do echo sat; done; } | diff -u - "$RUNNER_TEMP/proof.out"
+          echo 'ARBITRARY_SET_BASELINE_PASS 10 UNSAT 4 SAT'
+          git diff --exit-code HEAD --
