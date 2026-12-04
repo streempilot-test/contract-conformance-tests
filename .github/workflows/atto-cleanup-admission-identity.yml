@@ -1,0 +1,58 @@
+name: Atto cleanup admission and identity
+on:
+  push:
+    branches: [ci/atto-cleanup-admission-identity-20261204]
+    paths: ['.github/workflows/atto-cleanup-admission-identity.yml']
+permissions:
+  contents: read
+jobs:
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.java
+          ref: 73070d2477ca2f597802d8323ec4e08ef23738aa
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 73070d2477ca2f597802d8323ec4e08ef23738aa
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/main/java/dev/oreslang/compiler/ScalarDeferFrameAdmissionV1.java)" = 4a82f10cc58fd4b36a3846008be2d029a9154662
+          test "$(git hash-object src/main/java/dev/oreslang/compiler/ScalarDeferCleanupCfg.java)" = 24a93a34d59b35f88deb68a6b14b415436d9024b
+          if [[ -n "${JAVA_HOME_25_X64:-}" ]]; then export JAVA_HOME="$JAVA_HOME_25_X64"; export PATH="$JAVA_HOME/bin:$PATH"; fi
+          java -version
+          find src/test -iname '*Defer*' -o -iname '*FiniteDrain*'
+          mvn -B -Dtest='*ScalarDefer*,*FiniteDrain*,*AggregateCfg*' test
+          javac -cp target/classes -d "$RUNNER_TEMP" ci/formal/ScalarDeferCleanupCfgCheck.java
+          java -cp "target/classes:$RUNNER_TEMP" dev.oreslang.compiler.ScalarDeferCleanupCfgCheck
+          java -Xint -cp "target/classes:$RUNNER_TEMP" dev.oreslang.compiler.ScalarDeferCleanupCfgCheck
+          git diff --exit-code HEAD
+  wasm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.wasm
+          ref: 08d2c208bb3cfdd63154530b53b36b6c0114ed9d
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 08d2c208bb3cfdd63154530b53b36b6c0114ed9d
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/tenant-vm.mjs)" = 540800ea620e248d5c355bc800e4bd4a32d1c79e
+          test "$(git hash-object tests/tenant-vm.test.mjs)" = 1d5e74ce5d51ec97130391696153441e87715646
+          node --test tests/tenant-vm.test.mjs tests/tenant-id-native-parity.test.mjs
+          git fetch --no-tags origin 90e32de04b58a5c649af41d8bcb3052c5d21177c
+          git show 90e32de04b58a5c649af41d8bcb3052c5d21177c:src/tenant-vm.mjs > src/tenant-vm.mjs
+          set +e
+          node --test --test-name-pattern='never reads caller-owned' tests/tenant-vm.test.mjs > "$RUNNER_TEMP/old.log" 2>&1
+          rc=$?
+          set -e
+          cat "$RUNNER_TEMP/old.log"
+          test "$rc" -ne 0
+          grep -F 'unexpected authority property read' "$RUNNER_TEMP/old.log"
+          git restore src/tenant-vm.mjs
+          git diff --exit-code HEAD
