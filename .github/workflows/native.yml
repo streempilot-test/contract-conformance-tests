@@ -1,0 +1,49 @@
+name: Public experimental registry Drop native qualification
+on:
+  push:
+    branches: ['ci/public-registry-canonical-603-fixed-20261204']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - name: Fetch exact public tree without credentials
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.wasm.git 1aca3d14348fdfc1164e33fdd3aa91b07a03a174
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 1aca3d14348fdfc1164e33fdd3aa91b07a03a174
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 95fc7fc3fafa10b2d7e65513b49d1c494e24451d
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+          git -C source log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+      - name: Install pinned Rust and linker
+        run: |
+          rustup toolchain install 1.96.0 --profile minimal
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang lld
+      - name: Actual native tests and isolated destructive guest probes
+        working-directory: source
+        env:
+          RUSTUP_TOOLCHAIN: '1.96.0'
+        run: |
+          set -euo pipefail
+          cargo test --locked --manifest-path aot-host/run/Cargo.toml
+          cargo tree --locked --manifest-path aot-host/run/Cargo.toml --features insecure-dev-caller-pin > /tmp/runtime-tree.txt
+          if grep -E 'wasmtime(-internal)?-(cranelift|winch)' /tmp/runtime-tree.txt; then exit 1; fi
+          bash aot-host/tests/smoke.sh 2>&1 | tee /tmp/smoke.log
+          grep -Fx 'TENANT_REGISTRY_DROP_PASS fail_stop=3 clean=2' /tmp/smoke.log
+          grep -F 'TENANT_REGISTRY_SHUTDOWN_PASS closed_admission=1 dual_drain=1' /tmp/smoke.log
+          grep -Fx 'TENANT_REGISTRY_POLL_PASS idle_retired=1 debt_preserved=1' /tmp/smoke.log
+          grep -Fx 'TENANT_PHYSICAL_COMPLETION_PASS socket_read=1 joined=1' /tmp/smoke.log
+          grep -Fx 'TENANT_SOCKET_BROKER_PASS success=1 eof=1 joined=2' /tmp/smoke.log
+          for opt in 0 3; do
+            rustc --edition=2021 --test -D warnings -C overflow-checks=yes -C opt-level="$opt" aot-host/run/src/durable_lock_queues.rs -o "/tmp/queue-$opt"
+            "/tmp/queue-$opt" --nocapture | tee "/tmp/queue-$opt.log"
+            grep -F '7 passed; 0 failed; 0 ignored' "/tmp/queue-$opt.log"
+          done
