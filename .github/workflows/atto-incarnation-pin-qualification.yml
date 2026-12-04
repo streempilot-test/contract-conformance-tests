@@ -1,0 +1,113 @@
+name: Atto incarnation and continuation pin qualification
+on:
+  push:
+    branches: [ci/atto-incarnation-pin-qualification-20261204]
+    paths: ['.github/workflows/atto-incarnation-pin-qualification.yml']
+permissions:
+  contents: read
+jobs:
+  net:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            rid: linux-x64
+          - os: windows-2025
+            rid: win-x64
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.net
+          ref: e12cb9c033f1f140d5438acc2661243ed804c5ab
+          persist-credentials: false
+      - name: exact source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = e12cb9c033f1f140d5438acc2661243ed804c5ab
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object verification/Ores.Net.Tests/ActorArenaExternalCompletionSelfTest.cs)" = 1d8081aa824357a7a16abb60abc2bc89ea7ba180
+          dotnet --version
+      - name: Actual CoreCLR and strict NativeAOT
+        run: |
+          set -euo pipefail
+          project=verification/Ores.Net.ActorExternalCompletionProbe/Ores.Net.ActorExternalCompletionProbe.csproj
+          dotnet run -c Release --project "$project" -p:PublishAot=false | tee "$RUNNER_TEMP/core.log"
+          grep -F 'ATTO_NET_EXTERNAL_COMPLETION_PIN_BEFORE_START_PASS' "$RUNNER_TEMP/core.log"
+          dotnet publish "$project" -c Release -r ${{ matrix.rid }} -o "$RUNNER_TEMP/atto-race"
+          exe="$RUNNER_TEMP/atto-race/Ores.Net.ActorExternalCompletionProbe"
+          if [[ "${{ matrix.rid }}" = win-x64 ]]; then exe="$exe.exe"; fi
+          "$exe" | tee "$RUNNER_TEMP/aot.log"
+          grep -F 'ATTO_NET_EXTERNAL_COMPLETION_PIN_BEFORE_START_PASS' "$RUNNER_TEMP/aot.log"
+          git diff --exit-code HEAD
+  formal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.net
+            head: 664f744c8589edc4832a30a2bf09d78541ce4c9b
+            model: ContinuationPinProtocol
+            blob: ad73f05fef59c166302cf67194f9bcb97dd961c3
+            sat: 5
+          - repo: atto-source.cranelift
+            head: f57855461c595a66138c83e1aee17dbf56c1fe61
+            model: ContinuationPinProtocol
+            blob: ad73f05fef59c166302cf67194f9bcb97dd961c3
+            sat: 5
+          - repo: atto-source.cranelift
+            head: b62f13584b45317cd393da7b48d06e0ce7de63e1
+            model: FrameRetirementFence
+            blob: 27fb6a80d867c0ec4e8f1580d7e4fab8e573c75b
+            sat: 6
+          - repo: atto-source.rs
+            head: 07be0611d39a990bb8144e6c02f182661c2c966c
+            model: FrameRetirementFence
+            blob: 27fb6a80d867c0ec4e8f1580d7e4fab8e573c75b
+            sat: 6
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/${{ matrix.repo }}
+          ref: ${{ matrix.head }}
+          persist-credentials: false
+      - name: Execute exact reference
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ matrix.head }}"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/${{ matrix.model }}.smt2)" = "${{ matrix.blob }}"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -T:60 formal/${{ matrix.model }}.smt2 | tee "$RUNNER_TEMP/result"
+          { for i in {1..10}; do echo unsat; done; for i in $(seq 1 ${{ matrix.sat }}); do echo sat; done; } | diff - "$RUNNER_TEMP/result"
+          git diff --exit-code HEAD
+  llvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.llvm
+          ref: 81352f66caa8d4ce4b47d148665538cd2bbb5aaf
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y llvm-dev clang binutils
+      - name: Actual compiled rollback guest
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 81352f66caa8d4ce4b47d148665538cd2bbb5aaf
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          cmake -S . -B "$RUNNER_TEMP/build" -DBUILD_TESTING=OFF -DLLVM_DIR="$(llvm-config --cmakedir)" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc --parallel 2
+          for profile in release sanitize; do
+            python3 tests/source_actor_task_await_e2e.py --compiler "$RUNNER_TEMP/build/oreslang-llvmc" --clang clang --root "$PWD" --profile "$profile" | tee "$RUNNER_TEMP/$profile.log"
+            grep -E '^COMPILED_TASK_FRAME_PIN_PASS acquired=[1-9][0-9]* released=[1-9][0-9]*$' "$RUNNER_TEMP/$profile.log"
+          done
+          git diff --exit-code HEAD
