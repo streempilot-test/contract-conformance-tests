@@ -1,0 +1,52 @@
+name: Public issuer and shutdown formal qualification
+on:
+  push:
+    branches: ['ci/public-tenant-drop-issuer-20261204']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify public blobs, execute native regressions and formal models
+        run: |
+          set -euo pipefail
+          test "$(git hash-object baseline.rs)" = ae347f5500814ecc4eddaa58bfd54e80573fc06c
+          test "$(git hash-object durable_lock_queues.rs)" = ded18289e85e8cc87b8259cf7f17b52fd3299221
+          test "$(git hash-object formal/RegistryShutdownDebtRank.smt2)" = 1da6b19746b4e6d1493e1599ddd5acbeaba61964
+          test "$(git hash-object formal/durable-queue-issuer-isolation.mjs)" = 6ad72dd3ff432be274b09c43682be84a5aac1698
+          rustup toolchain install 1.96.0 --profile minimal
+          for opt in 0 2; do
+            rustc +1.96.0 --edition=2021 --test -C opt-level="$opt" durable_lock_queues.rs -o "/tmp/issuer-$opt"
+            "/tmp/issuer-$opt" --nocapture
+          done
+          cat > /tmp/old_probe.rs <<RS
+          #[path = "$PWD/baseline.rs"] mod queue;
+          fn main() {
+              let mut a = queue::DurableLockQueues::new(1, queue::Limits::default()).unwrap();
+              let mut b = queue::DurableLockQueues::new(1, queue::Limits::default()).unwrap();
+              let actor = queue::ActorKey::host_issued(1, 1).unwrap();
+              let (a_ticket, _) = a.enqueue(actor, 7, 1, 2).unwrap();
+              let (b_ticket, _) = b.enqueue(actor, 7, 1, 2).unwrap();
+              assert_eq!(a_ticket, b_ticket);
+              assert_eq!(b.claim(a_ticket), Ok(true));
+              assert_eq!(b.finish(a_ticket), Ok(None));
+              println!("BASELINE_FOREIGN_TICKET_ACCEPTED");
+          }
+          RS
+          rustc +1.96.0 --edition=2021 /tmp/old_probe.rs -o /tmp/old_probe
+          /tmp/old_probe | tee /tmp/old.log
+          grep -Fx BASELINE_FOREIGN_TICKET_ACCEPTED /tmp/old.log
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          timeout 60s z3 formal/RegistryShutdownDebtRank.smt2 | tee /tmp/rank.log
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat sat sat | diff - /tmp/rank.log
+          node formal/durable-queue-issuer-isolation.mjs | tee /tmp/model.json
+          node -e 'const r=require("/tmp/model.json");if(r.baseline.states!==83090||r.baseline.edges!==231476||r.baseline.attempts!==3200432||r.controls.length!==4||r.controls.some(x=>!x.violation))process.exit(1)'
+          git log -1 --format='CARRIER_HEAD_TREE %H %T'
