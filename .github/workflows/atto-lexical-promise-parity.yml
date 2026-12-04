@@ -1,0 +1,49 @@
+name: Atto lexical Promise rejection parity
+on:
+  push:
+    branches: [ci/atto-native-promise-lexical-scope-20261204]
+    paths: ['.github/workflows/atto-lexical-promise-parity.yml']
+permissions:
+  contents: read
+jobs:
+  lexical:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.js
+            head: 2d75acdab6c7d2c3567ec04d222c254ef8ae04e5
+            old: 0616ede59193de02202d88e280c227b39d4b6a8a
+          - repo: atto-source.wasm
+            head: 813c7bf9794044ac94c0a09e76c7bafc6b68bd02
+            old: 2bff83303bcecb5f1bce7decb767d558c374cfc4
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/${{ matrix.repo }}
+          ref: ${{ matrix.head }}
+          persist-credentials: false
+      - name: Verify exact source and original defect
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ matrix.head }}"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/temporal-control-ref32-v1.mjs)" = c677aa2efdbc5e5bf5ccb31ad463c1719fa87ffc
+          test "$(git hash-object tests/temporal-lexical-cleanup-v1.test.mjs)" = a3036d2563bb0cd12cee254a1eae275ee1e24d93
+          cp src/temporal-control-ref32-v1.mjs "$RUNNER_TEMP/fixed.mjs"
+          git fetch --no-tags origin "${{ matrix.old }}"
+          git show "${{ matrix.old }}:src/temporal-control-ref32-v1.mjs" > src/temporal-control-ref32-v1.mjs
+          test "$(git hash-object src/temporal-control-ref32-v1.mjs)" = f704904d64f66246b3d1b40cb8b3fe03a2da6ace
+          set +e
+          node --test tests/temporal-lexical-cleanup-v1.test.mjs > "$RUNNER_TEMP/old.log" 2>&1
+          rc=$?
+          set -e
+          cat "$RUNNER_TEMP/old.log"
+          test "$rc" -ne 0
+          grep -F 'not ok' "$RUNNER_TEMP/old.log"
+          grep -F 'rejected native promises' "$RUNNER_TEMP/old.log"
+          cp "$RUNNER_TEMP/fixed.mjs" src/temporal-control-ref32-v1.mjs
+          node --test tests/temporal-lexical-cleanup-v1.test.mjs
+          git diff --exit-code HEAD
