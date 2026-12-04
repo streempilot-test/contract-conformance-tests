@@ -1,0 +1,28 @@
+name: Atto Java stopped actor task settlement
+on:
+  push:
+    branches: [ci/atto-java-stopped-future-20261204]
+    paths: ['.github/workflows/atto-java-stopped-future.yml']
+permissions:
+  contents: read
+jobs:
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.java
+          ref: 34cf7dbd2e22587200d9d37a1b7137877d64db4b
+          persist-credentials: false
+      - name: Exact Java runtime test
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "34cf7dbd2e22587200d9d37a1b7137877d64db4b"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/test/java/dev/oreslang/ActorContinuationTeardownTest.java)" = 259896b47819296d0e9a5cc0e859f70011cd9f50
+          if [[ -n "${JAVA_HOME_25_X64:-}" ]]; then export JAVA_HOME="$JAVA_HOME_25_X64"; export PATH="$JAVA_HOME/bin:$PATH"; fi
+          java -version
+          mvn -version
+          mvn -B -Dtest=ActorContinuationTeardownTest test
+          git diff --exit-code HEAD
