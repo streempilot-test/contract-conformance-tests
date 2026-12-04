@@ -1,0 +1,27 @@
+name: Atto tenant trap retirement
+on:
+  push:
+    branches: [ci/atto-tenant-trap-retirement-20261204]
+    paths: ['.github/workflows/atto-tenant-trap-retirement.yml']
+permissions:
+  contents: read
+jobs:
+  wasm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.wasm
+          ref: fd87b09940f3925b1f8abba7adc23636ef2dec39
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "fd87b09940f3925b1f8abba7adc23636ef2dec39"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/tenant-vm.test.mjs)" = a0adb500862501ac3e6af721b16cbe5fdf6752dd
+          test "$(git hash-object src/tenant-vm.mjs)" = 3b70bcc5c4d530e2105f49ed9112e74149be3350
+          test "$(git hash-object src/isolated-runner.mjs)" = 3d56de6dfb81119421021e5a05818b3eb5196bef
+          node --test tests/tenant-vm.test.mjs tests/tenant-id-native-parity.test.mjs | tee "$RUNNER_TEMP/tenant.log"
+          grep -F 'TENANT_TRAP_INCARNATION_PASS cycles=8' "$RUNNER_TEMP/tenant.log"
+          git diff --exit-code HEAD
