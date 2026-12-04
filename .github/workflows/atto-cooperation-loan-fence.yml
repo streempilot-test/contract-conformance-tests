@@ -1,0 +1,36 @@
+name: Atto implicit cooperative loan fence
+on:
+  push:
+    branches: [ci/atto-cooperation-loan-fence-20261204]
+    paths: ['.github/workflows/atto-cooperation-loan-fence.yml']
+permissions:
+  contents: read
+jobs:
+  compiler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.rs
+          ref: 9822edef54bae9ecaa09f62f318098d74c1cd4a8
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "9822edef54bae9ecaa09f62f318098d74c1cd4a8"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/check.rs)" = 4d7e9784577155d820979860425818310deb70a9
+          cargo test --test task_abi_v1
+          cargo test --lib cleanup
+          cargo test --test preview_defer_recover
+          git fetch --no-tags origin e1655c03dabdf35aacf4e7125d099fa56edd6a9e
+          git worktree add --detach "$RUNNER_TEMP/base" e1655c03dabdf35aacf4e7125d099fa56edd6a9e
+          cp tests/task_abi_v1.rs "$RUNNER_TEMP/base/tests/task_abi_v1.rs"
+          set +e
+          (cd "$RUNNER_TEMP/base"; cargo test --test task_abi_v1 implicit_cooperation_cannot_carry_an_enclosing_lexical_loan) > "$RUNNER_TEMP/old.log" 2>&1
+          rc=$?
+          set -e
+          cat "$RUNNER_TEMP/old.log"
+          test "$rc" -ne 0
+          grep -F 'implicit cooperation must reject live lexical loan' "$RUNNER_TEMP/old.log"
+          git diff --exit-code HEAD
