@@ -1,0 +1,147 @@
+name: Replay full guest capability audit (not parity certification)
+on:
+  push:
+    branches: [ci/atto-replay-native-capability-audit-20261204]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Exact public sources
+        run: |
+          set -euo pipefail
+          fetch_public() {
+            local name="$1" head="$2" tree="$3" dir="$4"
+            git init -q "$dir"
+            git -C "$dir" -c credential.helper= -c http.extraHeader= fetch --depth=1 --no-tags "https://github.com/atto-lang/$name.git" "$head"
+            git -C "$dir" checkout --detach FETCH_HEAD
+            test "$(git -C "$dir" rev-parse HEAD)" = "$head"
+            test "$(git -C "$dir" rev-parse 'HEAD^{tree}')" = "$tree"
+            test -z "$(git -C "$dir" status --porcelain)"
+            printf 'PUBLIC_PIN %s %s %s\n' "$name" "$head" "$tree"
+          }
+          fetch_public atto-source.wasm 0084cef409d9b654f7959205c2f673bfe3005562 832192fd45c4330a93a1b8dfaf448d4aa8f64229 "$RUNNER_TEMP/wasm"
+          test "$(git -C "$RUNNER_TEMP/wasm" hash-object contracts/replay_stream_v1/native-replay-stream-contract.atto)" = 'c38dde38a38d061f31b1455568e9162d5703022b'
+          test "$(git -C "$RUNNER_TEMP/wasm" hash-object contracts/replay_stream_v1/replay_stream.atto)" = 'd223d1ac27c0684214173a8d87429f5aae5484ec'
+          fetch_public atto-source.rs d9b4fad3439edaf8c842cd15da0618f0f5d30ce8 89b971b7dd638106384294f701647af706cb1ca1 "$RUNNER_TEMP/rust"
+      - name: Attempt full canonical sources and record exact diagnostic
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.85.1 --profile minimal
+          rustup target add wasm32-unknown-unknown --toolchain 1.85.1
+          cargo +1.85.1 build --manifest-path "$RUNNER_TEMP/rust/Cargo.toml" --locked --lib --release --target wasm32-unknown-unknown
+          cd "$RUNNER_TEMP/wasm"
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {createHash} from 'node:crypto';
+          import {readFile} from 'node:fs/promises';
+          import {createCompiler,verifyCompilerBytes} from './src/canonical-browser-compiler.mjs';
+          const bytes=await readFile(process.env.RUNNER_TEMP+'/rust/target/wasm32-unknown-unknown/release/atto_compiler.wasm');
+          const hash=b=>createHash('sha256').update(b).digest('hex');
+          const digest=hash(bytes);
+          await verifyCompilerBytes(bytes,digest,bytes.length);
+          const c=await createCompiler(bytes);
+          function control(){
+           const x=c.compile('pub fnc main(): int { return 42; }');
+           assert.equal(x.ok,true);
+           const mod=new WebAssembly.Module(x.wasm);
+           assert.deepEqual(WebAssembly.Module.imports(mod),[]);
+           assert.equal(new WebAssembly.Instance(mod,{}).exports.main(),42n);
+          }
+          control();
+          for(const name of ['replay_stream.atto','native-replay-stream-contract.atto']){
+           const source=await readFile('contracts/replay_stream_v1/'+name,'utf8');
+           const x=c.compile(source), y=c.compile(source);
+           assert.equal(x.ok,y.ok);
+           if(!x.ok){
+            assert.equal(x.wasm,undefined);
+            assert.equal(y.wasm,undefined);
+            assert.deepEqual(x.diagnostics,y.diagnostics);
+            assert.ok(x.diagnostics.length);
+            console.log('REPLAY_BROWSER_CAPABILITY '+JSON.stringify({name,status:'REJECTED',diagnostics:x.diagnostics,compiler_sha256:digest,source_sha256:hash(source),guest_executed:0}));
+           }else{
+            assert.deepEqual(x.wasm,y.wasm);
+            console.log('REPLAY_BROWSER_CAPABILITY '+JSON.stringify({name,status:'COMPILED_NOT_EXECUTED',imports:WebAssembly.Module.imports(new WebAssembly.Module(x.wasm)),compiler_sha256:digest,source_sha256:hash(source),guest_executed:0}));
+           }
+           control();
+          }
+          JS
+          git diff --exit-code HEAD
+          git -C "$RUNNER_TEMP/rust" diff --exit-code HEAD
+  llvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Exact public sources
+        run: |
+          set -euo pipefail
+          fetch_public() {
+            local name="$1" head="$2" tree="$3" dir="$4"
+            git init -q "$dir"
+            git -C "$dir" -c credential.helper= -c http.extraHeader= fetch --depth=1 --no-tags "https://github.com/atto-lang/$name.git" "$head"
+            git -C "$dir" checkout --detach FETCH_HEAD
+            test "$(git -C "$dir" rev-parse HEAD)" = "$head"
+            test "$(git -C "$dir" rev-parse 'HEAD^{tree}')" = "$tree"
+            test -z "$(git -C "$dir" status --porcelain)"
+            printf 'PUBLIC_PIN %s %s %s\n' "$name" "$head" "$tree"
+          }
+          fetch_public atto-source.wasm 0084cef409d9b654f7959205c2f673bfe3005562 832192fd45c4330a93a1b8dfaf448d4aa8f64229 "$RUNNER_TEMP/wasm"
+          test "$(git -C "$RUNNER_TEMP/wasm" hash-object contracts/replay_stream_v1/native-replay-stream-contract.atto)" = 'c38dde38a38d061f31b1455568e9162d5703022b'
+          test "$(git -C "$RUNNER_TEMP/wasm" hash-object contracts/replay_stream_v1/replay_stream.atto)" = 'd223d1ac27c0684214173a8d87429f5aae5484ec'
+          fetch_public atto-source.llvm 50e504f038be7fbe8567ffc3a270a4405a8832eb e50df4ae9924afb9ba93fb8aa35dbd7d682cc89c "$RUNNER_TEMP/llvm"
+      - name: Attempt full canonical sources and record exact diagnostic
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang lld llvm-dev cmake ninja-build
+          cmake -G Ninja -S "$RUNNER_TEMP/llvm" -B "$RUNNER_TEMP/llvm-build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DLLVM_DIR="$(llvm-config --cmakedir)"
+          cmake --build "$RUNNER_TEMP/llvm-build" --target oreslang-llvmc --parallel 2
+          cd "$RUNNER_TEMP/wasm"
+          export LLVM_COMPILER="$RUNNER_TEMP/llvm-build/oreslang-llvmc"
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {spawnSync} from 'node:child_process';
+          import {readFile,mkdtemp,writeFile,rm} from 'node:fs/promises';
+          import {createHash} from 'node:crypto';
+          import {join} from 'node:path';
+          import {tmpdir} from 'node:os';
+          const c=process.env.LLVM_COMPILER;
+          const hash=b=>createHash('sha256').update(b).digest('hex');
+          const digest=hash(await readFile(c));
+          const root=await mkdtemp(join(tmpdir(),'replay-capability-'));
+          const run=p=>spawnSync(c,['--tree-shake','--tree-shake-root=main','--target=wasm32',p],{encoding:'utf8',timeout:30000,maxBuffer:4*1024*1024,env:{PATH:process.env.PATH,LANG:'C.UTF-8',LC_ALL:'C.UTF-8'}});
+          try{
+           const ctrl=join(root,'control.atto');await writeFile(ctrl,'pub fnc main(): int { return 42; }\n');
+           const control=()=>{const x=run(ctrl);assert.equal(x.status,0);assert.equal(x.signal,null);assert.match(x.stdout,/target triple/);};
+           control();
+           for(const name of ['replay_stream.atto','native-replay-stream-contract.atto']){
+            const source=join(process.cwd(),'contracts/replay_stream_v1',name);
+            const x=run(source),y=run(source);
+            assert.equal(x.error,undefined);assert.equal(x.signal,null);
+            assert.equal(x.status,y.status);assert.equal(x.stderr,y.stderr);assert.equal(x.stdout,y.stdout);
+            if(x.status===1){
+             assert.equal(x.stdout.trim(),'');assert.match(x.stderr,/^oreslang-llvmc:\s+\S/m);
+             console.log('REPLAY_LLVM_CAPABILITY '+JSON.stringify({name,status:'REJECTED',diagnostics:x.stderr,compiler_sha256:digest,source_sha256:hash(await readFile(source)),guest_executed:0}));
+            }else{
+             assert.equal(x.status,0);assert.ok(x.stdout.length>0);
+             console.log('REPLAY_LLVM_CAPABILITY '+JSON.stringify({name,status:'IR_EMITTED_NOT_EXECUTED',ir_sha256:hash(x.stdout),compiler_sha256:digest,source_sha256:hash(await readFile(source)),guest_executed:0}));
+            }
+            control();
+           }
+           assert.equal(hash(await readFile(c)),digest);
+          }finally{await rm(root,{recursive:true,force:true})}
+          JS
+          git diff --exit-code HEAD
+          git -C "$RUNNER_TEMP/llvm" diff --exit-code HEAD
