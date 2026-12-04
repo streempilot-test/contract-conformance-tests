@@ -1,0 +1,21 @@
+name: Public drop policy reference
+on:
+  push:
+    branches: ['ci/public-tenant-poll-composition-20261204']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exact public model replay
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/registry-drop-debt-fail-stop.mjs)" = 9d03373953e5b0c1506c7f24064aff4a0fade9e3
+          node formal/registry-drop-debt-fail-stop.mjs | tee /tmp/drop.json
+          node -e 'const r=require("/tmp/drop.json");if(r.baseline.states!==1792||r.baseline.edges!==4096||r.baseline.attempts!==19712||r.controls.length!==7||r.controls.some(x=>!x.violation))process.exit(1)'
+          git log -1 --format='CARRIER_HEAD_TREE %H %T'

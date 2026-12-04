@@ -1,0 +1,42 @@
+name: Public experimental registry Drop native qualification
+on:
+  push:
+    branches: ['ci/public-tenant-poll-composition-20261204']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - name: Fetch exact public tree without credentials
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.wasm.git dd23abb76e068f013009f34d5a3dd10192e67ee1
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = dd23abb76e068f013009f34d5a3dd10192e67ee1
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = be70cb1a5342075084d18a43ce07488b1e845f63
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+          git -C source log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+      - name: Install pinned Rust and linker
+        run: |
+          rustup toolchain install 1.96.0 --profile minimal
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang lld
+      - name: Actual native tests and isolated destructive guest probes
+        working-directory: source
+        env:
+          RUSTUP_TOOLCHAIN: '1.96.0'
+        run: |
+          set -euo pipefail
+          cargo test --locked --manifest-path aot-host/run/Cargo.toml
+          cargo tree --locked --manifest-path aot-host/run/Cargo.toml --features insecure-dev-caller-pin > /tmp/runtime-tree.txt
+          if grep -E 'wasmtime(-internal)?-(cranelift|winch)' /tmp/runtime-tree.txt; then exit 1; fi
+          bash aot-host/tests/smoke.sh 2>&1 | tee /tmp/smoke.log
+          grep -Fx 'TENANT_REGISTRY_DROP_PASS fail_stop=3 clean=2' /tmp/smoke.log
+          grep -F 'TENANT_REGISTRY_SHUTDOWN_PASS closed_admission=1 dual_drain=1' /tmp/smoke.log
+          grep -Fx 'TENANT_REGISTRY_POLL_PASS idle_retired=1 debt_preserved=1' /tmp/smoke.log
