@@ -1,0 +1,76 @@
+name: Exact public cleanup qualification
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/atto-cleanup-proof-js618-20261204.yml'
+permissions: {}
+jobs:
+  js:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Fetch public exact source and execute both regressions
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/js"
+          cd "$RUNNER_TEMP/js"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.js.git 21b448ebf3dfb6e0ca7a00afbbf07da26098b75d
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 21b448ebf3dfb6e0ca7a00afbbf07da26098b75d
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/unwind-context.mjs)" = e833738222e428e1275aa3f1a584b92f8ab9eadd
+          test "$(git hash-object formal/CleanupCancellationFailureMatrix.mjs)" = b443cfca444e81790c155e68e7b2e9e9d9c4a346
+          test "$(git hash-object formal/RecoveryCancellationMatrix.mjs)" = e03e220c96c5f0a74262cb7027f5ee980ef8a8b7
+          node --version
+          timeout 60s node formal/CleanupCancellationFailureMatrix.mjs | tee "$RUNNER_TEMP/cleanup.log"
+          timeout 60s node formal/RecoveryCancellationMatrix.mjs | tee "$RUNNER_TEMP/recovery.log"
+          printf '%s\n' 'CANCELLATION_FAILURE_MATRIX_PASS {"cases":54,"assertions":1134}' | diff - "$RUNNER_TEMP/cleanup.log"
+          printf '%s\n' 'RECOVERY_CANCELLATION_MATRIX_PASS {"cases":26,"assertions":414}' | diff - "$RUNNER_TEMP/recovery.log"
+          git diff --exit-code HEAD --
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch public proof and execute exact SMT and mutations
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/conformance"
+          cd "$RUNNER_TEMP/conformance"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 6c1eeedd59d655383dc3558fe1d9fbb6edf612af
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 6c1eeedd59d655383dc3558fe1d9fbb6edf612af
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          model=formal/FailurePrecedenceConservation.smt2
+          test "$(git hash-object "$model")" = 5128859cc3c26d13474b59bcfb9ab087163b9cc8
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -version
+          timeout 60s z3 "$model" | tee "$RUNNER_TEMP/proof.log"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat | diff - "$RUNNER_TEMP/proof.log"
+          node --input-type=commonjs - "$model" "$RUNNER_TEMP" <<'JS'
+          const fs=require('node:fs');
+          const path=require('node:path');
+          const [model,dir]=process.argv.slice(2);
+          const s=fs.readFileSync(model,'utf8');
+          for(const [name,from,to] of [
+            ['last-tie','(define-fun wins () Bool (> incoming rank))','(define-fun wins () Bool (>= incoming rank))'],
+            ['drop-overflow','(+ overflow 1) overflow))','overflow overflow))'],
+            ['drop-primary','(ite wins event-id primary)','primary'],
+            ['forget-first','(define-fun ns () Int (+ seen 1))','(define-fun ns () Int seen)']
+          ]){
+            if(s.split(from).length!==2)throw Error('nonunique mutation');
+            fs.writeFileSync(path.join(dir,name+'.smt2'),s.replace(from,()=>to));
+          }
+          JS
+          for item in last-tie:4 drop-overflow:6 drop-primary:5 forget-first:2; do
+            name="${item%:*}"
+            query="${item#*:}"
+            timeout 60s z3 "$RUNNER_TEMP/$name.smt2" > "$RUNNER_TEMP/$name.log"
+            test "$(sed -n "${query}p" "$RUNNER_TEMP/$name.log")" = sat
+            echo "MUTANT_DETECTED $name"
+          done
+          git diff --exit-code HEAD --
