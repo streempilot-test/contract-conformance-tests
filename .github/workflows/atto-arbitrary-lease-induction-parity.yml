@@ -1,0 +1,53 @@
+name: Arbitrary task lease parity qualification
+on:
+  pull_request:
+    paths: ['.github/workflows/atto-arbitrary-lease-induction-parity.yml']
+permissions: {}
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Execute exact public source proofs with strict transcripts
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          while read -r backend sha; do
+            dir="$RUNNER_TEMP/$backend"
+            git init -q "$dir"
+            (
+              cd "$dir"
+              git -c credential.helper= fetch --quiet --depth=1 "https://github.com/atto-lang/atto-source.$backend.git" "$sha"
+              git checkout --quiet --detach FETCH_HEAD
+              test "$(git rev-parse HEAD)" = "$sha"
+              git log -1 --format='SOURCE_HEAD_TREE %H %T'
+              model=formal/ExclusiveLeaseTaskInduction.smt2
+              test "$(git hash-object "$model")" = 818dec947dc8eaf9573f938a93345aa46cb55f20
+              test "$(git hash-object .github/workflows/exclusive-lease-task-induction.yml)" = 30674232c77f1e822571a1fd3b3ff3602de276b0
+              timeout 60s z3 -smt2 "$model" 2> "$RUNNER_TEMP/$backend.stderr" | tee "$RUNNER_TEMP/$backend.out"
+              test ! -s "$RUNNER_TEMP/$backend.stderr"
+              python3 - "$RUNNER_TEMP/$backend.out" <<'PY'
+          import sys
+          from pathlib import Path
+          labels = ["init UNSAT","preservation UNSAT","epoch monotonic UNSAT","acquire increments UNSAT","release before physical exit UNSAT","stale token release UNSAT","foreign release UNSAT","done without settlement UNSAT","arbitrary scale acquire SAT","authenticated release SAT","settled done SAT","mutant early release SAT","mutant missing receipt SAT","mutant stale ticket SAT","mutant epoch reuse SAT","mutant done with lease SAT"]
+          expected = [x for label in labels for x in (label,label.split()[-1].lower())]
+          if Path(sys.argv[1]).read_text().splitlines()!=expected:
+              raise SystemExit("unexpected transcript")
+          PY
+              test -z "$(git status --porcelain --untracked-files=all)"
+              echo "LEASE_INDUCTION_PARITY_PASS $backend $sha"
+            )
+          done <<'HEADS'
+          java 9c8a8f596eb39ab7df0bfcc58328a1bc21c6228a
+          rs c297d6d4a7b6f5a90a398559d7e01475c84af66f
+          llvm e15165e3102006f75c617d6ef18c91b0305787fd
+          forge ef2f6ddac590b4607ff96f92d2bac483ebef36d8
+          wasm 434110ff8d1992ca5b18058c5fbd0ae3613a356e
+          net 841c7dbfab2359401b798362badd83c2dd10270e
+          cranelift 1d37aea5a908373ff829d7d973ecbfb7afb79a0a
+          js 09f1e8be321191050594e218906baba18348253a
+          HEADS
