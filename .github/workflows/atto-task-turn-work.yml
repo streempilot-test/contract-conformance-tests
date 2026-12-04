@@ -1,0 +1,39 @@
+name: Atto typed task work bound
+on:
+  push:
+    branches: [ci/atto-task-turn-work-20261204]
+    paths: ['.github/workflows/atto-task-turn-work.yml']
+permissions:
+  contents: read
+jobs:
+  compiler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.rs
+          ref: ec27e0bd9952929a8a06eb6698c3fd0af54daad0
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "ec27e0bd9952929a8a06eb6698c3fd0af54daad0"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/task_turn_bound.rs)" = b5313e3c2fd92ef0a537ee4a73d6a7fa9e03b9e7
+          cargo test --test task_turn_bound -- --nocapture
+          cargo test --test task_abi_v1
+          cargo test --lib step_graph_audit_tests
+          git diff --exit-code HEAD
+      - name: Omitted call body cost mutation
+        run: |
+          set -euo pipefail
+          sed -i 's/add(total,body)?/add(total,0)?/' src/task_turn_bound.rs
+          set +e
+          cargo test --test task_turn_bound checked_task_bound_counts_duplicate_calls_and_preserves_guest > "$RUNNER_TEMP/mutant.log" 2>&1
+          rc=$?
+          set -e
+          cat "$RUNNER_TEMP/mutant.log"
+          test "$rc" -ne 0
+          grep -F 'assertion' "$RUNNER_TEMP/mutant.log"
+          git restore src/task_turn_bound.rs
+          git diff --exit-code HEAD
