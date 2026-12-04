@@ -13,14 +13,14 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-source.rs
-          ref: cede7cd717159e7170e23d7d5c356ad16b7b0529
+          ref: d1159672c1637f04b66d69c48fbcf92f440f29f5
           persist-credentials: false
       - run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "cede7cd717159e7170e23d7d5c356ad16b7b0529"
+          test "$(git rev-parse HEAD)" = "d1159672c1637f04b66d69c48fbcf92f440f29f5"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
           test "$(git hash-object verification/task-settlement-cas/src/inline_cleanup.rs)" = 33a1788b59e8954f288a065c82d78cc142e3cecb
-          test "$(git hash-object verification/task-settlement-cas/src/lib.rs)" = 660a4059b18a7c451b3010140d2cdf56d2d72434
+          test "$(git hash-object verification/task-settlement-cas/src/lib.rs)" = d99bdc92e32f95181b3a3eb2fd9153ef6eff3bd7
           cd verification/task-settlement-cas
           rustc --edition=2021 --test src/lib.rs -o "$RUNNER_TEMP/gate"
           "$RUNNER_TEMP/gate"
