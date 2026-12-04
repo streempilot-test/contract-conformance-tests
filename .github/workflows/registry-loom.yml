@@ -1,0 +1,33 @@
+name: Registry Loom concurrency checks
+on:
+  push:
+    branches: ['ci/public-registry-loom-locked-races-20261204']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  loom:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact source and run Loom
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+          RUSTUP_TOOLCHAIN: '1.96.0'
+        run: |
+          set -euo pipefail
+          git init /tmp/atto-public-source
+          git -C /tmp/atto-public-source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.wasm.git 3ce474f14cd079efcc012614ad9788471f339e6b
+          git -C /tmp/atto-public-source checkout --detach FETCH_HEAD
+          test "$(git -C /tmp/atto-public-source rev-parse 'HEAD^{tree}')" = 5496465d73c7077195f07697ec19e1b6b24a9d0d
+          python3 verification/registry-loom/prepare.py /tmp/atto-public-source
+          test "$(git hash-object verification/registry-loom/Cargo.lock)" = e547a9d25fc9bb74d2226ca282dfdbdc790dc799
+          test "$(git hash-object verification/registry-loom/src/lib.rs)" = cbb1a12f5c6321cf8731f69616b9e3a24cb45a25
+          cd verification/registry-loom
+          rustup toolchain install 1.96.0 --profile minimal
+          cargo test --locked -- --nocapture
+          git log -1 --format='CARRIER_HEAD_TREE %H %T'
