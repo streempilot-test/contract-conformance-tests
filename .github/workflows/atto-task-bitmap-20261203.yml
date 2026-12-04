@@ -1,0 +1,55 @@
+name: Atto constant-operation task membership
+on:
+  push:
+    branches: [ci/atto-task-bitmap-20261203]
+    paths: ['.github/workflows/atto-task-bitmap-20261203.yml']
+permissions:
+  contents: read
+jobs:
+  compiled:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.rs
+          ref: cacba63501cc03438e83c8254667047751d8ebc3
+          path: fixed
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.rs
+          ref: 94cd13be0890f849cc82b98b502454563ef56d29
+          path: baseline
+          persist-credentials: false
+      - name: Verify exact source pins
+        run: |
+          set -euo pipefail
+          test "$(git -C fixed rev-parse HEAD)" = "cacba63501cc03438e83c8254667047751d8ebc3"
+          test "$(git -C baseline rev-parse HEAD)" = "94cd13be0890f849cc82b98b502454563ef56d29"
+          git -C fixed log -1 --format='SOURCE_HEAD_TREE %H %T'
+          git -C baseline log -1 --format='BASELINE_HEAD_TREE %H %T'
+          test "$(git -C fixed hash-object src/wasm.rs)" = a7cc1ab627ae25aabb59f022841160add240d30b
+          test "$(git -C fixed hash-object src/wasm/task_runtime.rs)" = b87aa67bd9d5a87b43b649f516d1319b95497fe8
+          test "$(git -C fixed hash-object tests/task_abi_v1.rs)" = 067118ef4f328679dbd05ea9a8b48585ef60ed96
+          rustc --version
+          node --version
+      - name: Old implementation must fail identical bitmap contract
+        run: |
+          set -euo pipefail
+          cp fixed/tests/task_abi_v1.rs baseline/tests/task_abi_v1.rs
+          cd baseline
+          set +e
+          cargo test --locked --test task_abi_v1 task_bitmap_capacity_and_many_live_frames -- --exact --nocapture > ../baseline.log 2>&1
+          rc=$?
+          set -e
+          cat ../baseline.log
+          test "$rc" -ne 0
+          grep -F 'one bit per allocated frame start' ../baseline.log
+      - name: Real task ABI and allocator regressions
+        working-directory: fixed
+        run: |
+          set -euo pipefail
+          cargo test --locked --test task_abi_v1 -- --nocapture
+          cargo test --locked --lib allocator_safety_tests -- --nocapture
+          git diff --exit-code HEAD
