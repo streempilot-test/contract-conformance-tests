@@ -1,0 +1,56 @@
+name: Atto split task arena qualification
+on:
+  push:
+    branches: [ci/atto-split-task-arena-20261203]
+    paths: ['.github/workflows/atto-split-task-arena-20261203.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.rs
+          ref: 3e8183344699971f7495ff3e3ed8bcb21daa771d
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "3e8183344699971f7495ff3e3ed8bcb21daa771d"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/wasm/task_runtime.rs)" = e6b59bc4f69bfe4afc56f10186864e7a99dd86d7
+          test "$(git hash-object src/wasm.rs)" = 41021240f377d1755d1093ba30a557dbaf02bf5a
+          test "$(git hash-object tests/task_abi_v1.rs)" = ab460d686a27678623c5eef059631dfce65e05b2
+          cargo test --locked --test task_abi_v1 -- --nocapture
+          cargo test --locked --lib allocator_safety_tests -- --nocapture
+          git diff --exit-code HEAD
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.rs
+          ref: 3e8183344699971f7495ff3e3ed8bcb21daa771d
+          path: rust
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.wasm
+          ref: 154d97806a882fbd41876bc5643bee08ec9f0f8f
+          path: consumer
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git -C rust rev-parse HEAD)" = "3e8183344699971f7495ff3e3ed8bcb21daa771d"
+          git -C rust log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git -C consumer rev-parse HEAD)" = 154d97806a882fbd41876bc5643bee08ec9f0f8f
+          test "$(git -C consumer hash-object scripts/verify-pending-task-browser.mjs)" = ff1bc3fd74287ac679aabeac1cc44c70b6ca7b7f
+          rustup toolchain install 1.85.1 --profile minimal
+          rustup target add wasm32-unknown-unknown --toolchain 1.85.1
+          cargo +1.85.1 build --manifest-path rust/Cargo.toml --locked --lib --release --target wasm32-unknown-unknown
+          compiler="$PWD/rust/target/wasm32-unknown-unknown/release/atto_compiler.wasm"
+          digest=$(sha256sum "$compiler" | cut -d' ' -f1)
+          cd consumer
+          node scripts/verify-pending-task-browser.mjs "$compiler" "$digest"
