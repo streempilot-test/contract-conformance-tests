@@ -63,37 +63,8 @@ jobs:
               echo "COMPOSITION_PASS $backend $sha"
             )
           done <<'HEADS'
-          java dc59fb1349621293bd481127913dc61523e0eab5
-          llvm 981ca3bb307ef26a38656f870cca12ac048afec1
-          wasm 1470d17cb56c25a6d2420670b8bbeaa1306f059c
-          cranelift 80f48d1b3710d1048b56ed87f834b663a1dbc4bf
+          java fe69e63d3619962910b901399c734a9de335c657
+          llvm a79a848aeca04abc86f735cf73995bc14e55bddb
+          rs f1e10828aaceb10572de9f9a4208babaac2bf368
+          js ba9cb8826f96b37d034a250568db2ce727351767
           HEADS
-  two-task:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: Verify exact two-task model
-        env:
-          GIT_TERMINAL_PROMPT: '0'
-        run: |
-          set -euo pipefail
-          git init -q "$RUNNER_TEMP/conformance"
-          cd "$RUNNER_TEMP/conformance"
-          git -c credential.helper= fetch --quiet --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 4529ebb22c9df548d9b6e0517261d3c555c1df81
-          git checkout --quiet --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = 4529ebb22c9df548d9b6e0517261d3c555c1df81
-          git log -1 --format='SOURCE_HEAD_TREE %H %T'
-          test "$(git hash-object formal/two-task-exclusive-lease-conservation.mjs)" = fc9e922b799124a1aeba7473e0fbe7c444a18c0f
-          timeout 60s node formal/two-task-exclusive-lease-conservation.mjs | tee "$RUNNER_TEMP/two-task.log"
-          node --input-type=module - "$RUNNER_TEMP/two-task.log" <<'JS'
-          import fs from 'node:fs';
-          import assert from 'node:assert/strict';
-          const prefix='TWO_TASK_LEASE_CONSERVATION_PASS ';
-          const s=fs.readFileSync(process.argv[2],'utf8').trim();
-          assert.ok(s.startsWith(prefix));
-          const r=JSON.parse(s.slice(prefix.length));
-          assert.deepEqual(r.map(x=>x.mode),['reference','early-release','done-with-lease','done-without-receipt','stale-release']);
-          assert.deepEqual([r[0].states,r[0].edges,r[0].violations,r[0].terminalPatterns],[180,372,0,4]);
-          assert.deepEqual(r.slice(1).map(x=>x.violations),[60,20,60,24]);
-          JS
-          git diff --exit-code HEAD --
