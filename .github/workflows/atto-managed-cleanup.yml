@@ -1,0 +1,29 @@
+name: Atto managed suspended cleanup
+on:
+  push:
+    branches: [ci/atto-managed-cleanup-20261204]
+    paths: ['.github/workflows/atto-managed-cleanup.yml']
+permissions:
+  contents: read
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.rs
+          ref: cede7cd717159e7170e23d7d5c356ad16b7b0529
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "cede7cd717159e7170e23d7d5c356ad16b7b0529"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object verification/task-settlement-cas/src/inline_cleanup.rs)" = 33a1788b59e8954f288a065c82d78cc142e3cecb
+          test "$(git hash-object verification/task-settlement-cas/src/lib.rs)" = 660a4059b18a7c451b3010140d2cdf56d2d72434
+          cd verification/task-settlement-cas
+          rustc --edition=2021 --test src/lib.rs -o "$RUNNER_TEMP/gate"
+          "$RUNNER_TEMP/gate"
+          cargo test --features loom
+          bash check-authority-boundary.sh
+          git diff --exit-code HEAD
