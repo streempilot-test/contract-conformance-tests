@@ -1,0 +1,43 @@
+name: Atto native fixed continuation backing
+on:
+  push:
+    branches: [ci/atto-native-fixed-backing-20261204]
+    paths: ['.github/workflows/atto-native-fixed-backing.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.llvm
+            head: a2c3b72f08d74e458b5cafe2b88597c9f6d73856
+            inc: src/main/cpp
+          - repo: atto-source.forge
+            head: 4183f7fc11349d0f12ec6aacc670e0a7faf8a49a
+            inc: shared
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/${{ matrix.repo }}
+          ref: ${{ matrix.head }}
+          persist-credentials: false
+      - env:
+          PIN: ${{ matrix.head }}
+          INC: ${{ matrix.inc }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$PIN"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object "$INC/oreslang/runtime/NativeSelectContinuationFence.hpp")" = bcebf672c7c7c1bdc2a9dff5b96b51179c7f0ec5
+          test "$(git hash-object tests/native_continuation_fixed_backing_test.cpp)" = cec7547bda937cd3bd27b6107a5e303050be3f4a
+          for cxx in g++ clang++; do
+            "$cxx" -std=c++20 -O2 -pthread -Wall -Wextra -Wpedantic -Werror -I"$INC" tests/native_continuation_fixed_backing_test.cpp -o "$RUNNER_TEMP/probe"
+            "$RUNNER_TEMP/probe"
+          done
+          clang++ -std=c++20 -O1 -g -pthread -fsanitize=address,undefined -fno-sanitize-recover=all -I"$INC" tests/native_continuation_fixed_backing_test.cpp -o "$RUNNER_TEMP/probe"
+          "$RUNNER_TEMP/probe"
+          git diff --exit-code HEAD
