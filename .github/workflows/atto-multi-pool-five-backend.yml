@@ -1,0 +1,39 @@
+name: Multi-pool five backend qualification
+on:
+  pull_request:
+    paths: ['.github/workflows/atto-multi-pool-five-backend.yml']
+permissions: {}
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Exact public model and strict proof checks
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          while read -r backend sha; do
+            dir="$RUNNER_TEMP/$backend"
+            git init -q "$dir"
+            (
+              cd "$dir"
+              git -c credential.helper= fetch --quiet --depth=1 "https://github.com/atto-lang/atto-source.$backend.git" "$sha"
+              git checkout --quiet --detach FETCH_HEAD
+              test "$(git rev-parse HEAD)" = "$sha"
+              git log -1 --format='SOURCE_HEAD_TREE %H %T'
+              test "$(git hash-object formal/MultiPoolConservation.smt2)" = 2eec03f636f7a82736cc265b12da7601c0a1c9ff
+              test "$(git hash-object .github/workflows/multi-pool-conservation.yml)" = 8efc4a98af3a1ba8d619a80feaff3e21331d081e
+              timeout 60s z3 formal/MultiPoolConservation.smt2 | tee "$RUNNER_TEMP/$backend.out"
+              { for i in {1..10}; do echo unsat; done; for i in {1..4}; do echo sat; done; } | diff - "$RUNNER_TEMP/$backend.out"
+              echo "MULTI_POOL_EXACT_PASS $backend $sha"
+            )
+          done <<'HEADS'
+          hdl 6ec5925b81372ec93141608b09fc0716803d806e
+          js e45f13c97f261f7b2c7c74cc40b805420ae60ba8
+          cranelift 6232083337dade71aa9e1ce3df644ab926602c87
+          wasm b08e5a29918235a7b6b9fd0875f05af2ae454179
+          net 465776f42542c62e6ec34b35c74d4191c31fe266
+          HEADS
