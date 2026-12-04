@@ -1,0 +1,74 @@
+name: Eight backend failure fold qualification
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/atto-eight-backend-failure-fold.yml'
+permissions: {}
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - backend: java
+            sha: 41cc30e60bb5c4774372289529b0044a39f4ba6c
+          - backend: rs
+            sha: 052b7264a7a35dd1a06c5996869a1a488e00c9a0
+          - backend: llvm
+            sha: 07a4f34eaeec95131c7ac9786fe5f82c5263e4fa
+          - backend: forge
+            sha: 8510803fcc50a7ee49f5fd352531ae7a90ece33e
+          - backend: wasm
+            sha: bed396ca1e55c630d6f1305f099ddd121f462bbd
+          - backend: net
+            sha: b14d751a808407aa1d6acc7c81052c35fc50adcd
+          - backend: cranelift
+            sha: 64d239495dbb65f801aff3a797a3a60945710270
+          - backend: js
+            sha: 9f290b541aeeba59e0c143fef9d3ffac734f25c5
+    steps:
+      - name: Exact public source and proof transcript
+        env:
+          BACKEND: ${{ matrix.backend }}
+          EXPECTED_HEAD: ${{ matrix.sha }}
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --depth=1 "https://github.com/atto-lang/atto-source.$BACKEND.git" "$EXPECTED_HEAD"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          model=formal/CleanupFailureFold.smt2
+          test "$(git hash-object "$model")" = a3abbed125a0d4fd21cb992ed5507a2263ffc473
+          test "$(git hash-object .github/workflows/cleanup-failure-fold-reference.yml)" = 36589e71109dfc7597bc6f2f2325d1b85a5ad467
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -version
+          timeout 60s z3 "$model" | tee "$RUNNER_TEMP/fold.log"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/fold.log"
+          check_mutant() {
+            local name="$1" from="$2" to="$3" query="$4"
+            node --input-type=commonjs - "$model" "$RUNNER_TEMP/$name.smt2" "$from" "$to" <<'JS'
+          const fs = require('node:fs');
+          const [original, output, old, replacement] = process.argv.slice(2);
+          const text = fs.readFileSync(original, 'utf8');
+          if (text.split(old).length !== 2) throw new Error('mutation target must occur exactly once');
+          fs.writeFileSync(output, text.replace(old, () => replacement));
+          JS
+            timeout 60s z3 "$RUNNER_TEMP/$name.smt2" > "$RUNNER_TEMP/$name.log"
+            test "$(sed -n "${query}p" "$RUNNER_TEMP/$name.log")" = sat
+            echo "FOLD_MUTANT_DETECTED $name"
+          }
+          check_mutant last_tie '(> incoming old)' '(>= incoming old)' 2
+          check_mutant ignore_fatal '(> incoming old)' 'false' 3
+          check_mutant erase_on_success '(> incoming old)' '(or (> incoming old) (= incoming 0))' 6
+          check_mutant short_circuit '(ite ack (- remaining 1) remaining)' '(ite ack (ite (= b 2) 0 (- remaining 1)) remaining)' 7
+          check_mutant early_publish '(and (= op 2) (= remaining 0) (not active))' '(= op 2)' 8
+          check_mutant inactive_ack '(and (= op 1) active)' '(= op 1)' 9
+          echo "CLEANUP_FAILURE_FOLD_PASS $BACKEND $EXPECTED_HEAD"
+          git diff --exit-code HEAD --
