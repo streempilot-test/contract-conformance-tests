@@ -1,0 +1,86 @@
+name: LLVM integrated identity hardening and replay proof
+on:
+  push:
+    branches: [ci/llvm-1607-integration-replay-1219-20261204]
+  pull_request:
+    paths: ['.github/workflows/llvm-1607-integration.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch exact integration and execute native suites
+        run: |
+          set -euo pipefail
+          git init source
+          GIT_TERMINAL_PROMPT=0 git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git d43d6e97827742312944787ab2df4d4c26c4327a
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = d43d6e97827742312944787ab2df4d4c26c4327a
+          test "$(git rev-parse HEAD^{tree})" = fd6d76a88701f1be6521b8799df417cf1d6883e8
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          for cc in g++ clang++; do
+            for opt in 1 2; do
+              for suite in native_shared_domain_arena_test native_region_registry_test native_monotonic_domain_v1_test; do
+                "$cc" -std=c++17 -pthread -O"$opt" -g -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -I src/main/cpp "tests/$suite.cpp" -o "$RUNNER_TEMP/native"
+                timeout 45s "$RUNNER_TEMP/native"
+                echo "INTEGRATED_NATIVE_PASS $cc O$opt $suite"
+              done
+            done
+          done
+          git diff --exit-code HEAD --
+  cmake:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Exact CMake registration and native CTest
+        run: |
+          set -euo pipefail
+          git init source
+          GIT_TERMINAL_PROMPT=0 git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git d43d6e97827742312944787ab2df4d4c26c4327a
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD^{tree})" = fd6d76a88701f1be6521b8799df417cf1d6883e8
+          sudo apt-get update
+          sudo apt-get install -y llvm-dev
+          cmake -S . -B "$RUNNER_TEMP/build" -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/build" --target oreslang-native-monotonic-domain-v1-test oreslang-native-region-registry-test oreslang-native-shared-domain-arena-test -j2
+          ctest --test-dir "$RUNNER_TEMP/build" -R 'native_monotonic_domain_identity_census|native_shared_domain_arena_leases|native_region_registry' --output-on-failure --no-tests=error --output-junit "$RUNNER_TEMP/ctest.xml"
+          python3 - <<'PY'
+          import os, xml.etree.ElementTree as ET
+          cases=list(ET.parse(os.environ["RUNNER_TEMP"]+"/ctest.xml").getroot().iter("testcase"))
+          names={c.attrib["name"] for c in cases}
+          assert "native_monotonic_domain_identity_census" in names and "native_shared_domain_arena_leases" in names
+          assert any("native_region_registry" in n for n in names)
+          assert len(cases)==3 and all(c.find("failure") is None and c.find("skipped") is None for c in cases)
+          print("INTEGRATED_CTEST_PASS",len(cases))
+          PY
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Exact historical replay proof
+        run: |
+          set -euo pipefail
+          git init source
+          GIT_TERMINAL_PROMPT=0 git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 6879027a76e64d1cf649ae42117ddeb539a9d633
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 6879027a76e64d1cf649ae42117ddeb539a9d633
+          test "$(git hash-object formal/RegistryReplayIdentity.smt2)" = e0a68fce522e18b8899c152b360b6901fbfa2adc
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 --version
+          timeout 60s z3 -smt2 formal/RegistryReplayIdentity.smt2 2> "$RUNNER_TEMP/proof.err" | tee "$RUNNER_TEMP/proof.out"
+          test ! -s "$RUNNER_TEMP/proof.err"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          labels=["historical bound preserved UNSAT","fresh registry differs from all historical ids UNSAT","old grant cannot authenticate in new registry UNSAT","exhausted allocation cannot mutate UNSAT","reserved ids never issued UNSAT","fresh grant authenticates SAT","mutant missing registry comparison SAT","mutant wrapping reissues first id SAT"]
+          expected=[v for l in labels for v in (l,l.split()[-1].lower())]
+          assert (Path(os.environ["RUNNER_TEMP"])/"proof.out").read_text().splitlines()==expected
+          print("REGISTRY_REPLAY_IDENTITY_PASS 5 UNSAT 3 SAT")
+          PY
