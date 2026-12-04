@@ -1,0 +1,41 @@
+name: Atto WASM scoped settlement exact browser compiler qualification
+on:
+  push:
+    branches: [ci/atto-wasm-scoped-settlement-20261204]
+permissions:
+  contents: read
+jobs:
+  compiler-guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      EXPECTED_HEAD: ae34292984b4bb5eb7280e8ea1088275cc8b9fc6
+      EXPECTED_TREE: 798d7f91fff874b5d1ac9a51c886edcd52f93ff2
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Fetch exact public candidate
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/wasm"
+          git -C "$RUNNER_TEMP/wasm" -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.wasm.git "$EXPECTED_HEAD"
+          git -C "$RUNNER_TEMP/wasm" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/wasm" rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git -C "$RUNNER_TEMP/wasm" rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          git -C "$RUNNER_TEMP/wasm" log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Build pinned compiler and execute all original plus settlement cases
+        working-directory: ${{ runner.temp }}/wasm
+        run: |
+          set -euo pipefail
+          bash ci/verify-conditional-return-browser.sh | tee "$RUNNER_TEMP/browser.tap"
+          grep -F 'WASM_SCOPED_SETTLEMENT_PINNED_RUST_GUEST_PASS cases=32' "$RUNNER_TEMP/browser.tap"
+          grep -F 'WASM_SHARED_SELECTOR_PASS accepted=314 rejected=4' "$RUNNER_TEMP/browser.tap"
+          grep -F 'BROWSER_COMPILER_EXECUTED=10 DIAGNOSTIC_REJECTIONS=10' "$RUNNER_TEMP/browser.tap"
+          grep -Fx '# skipped 0' "$RUNNER_TEMP/browser.tap"
+          grep -Fx '# fail 0' "$RUNNER_TEMP/browser.tap"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          git diff --exit-code HEAD
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
