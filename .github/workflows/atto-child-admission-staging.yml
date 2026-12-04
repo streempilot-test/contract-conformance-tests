@@ -13,14 +13,14 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-source.rs
-          ref: 3267c9f6efb042f0bdc4d54cca483e96478fcff3
+          ref: 7da51fb56a63cd142148c9a70a806feeab753207
           persist-credentials: false
       - run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "3267c9f6efb042f0bdc4d54cca483e96478fcff3"
+          test "$(git rev-parse HEAD)" = "7da51fb56a63cd142148c9a70a806feeab753207"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
           test "$(git hash-object src/wasm/task_runtime.rs)" = fff7b9f5ceacc3cd6c8a8748e126f44d3d4a3cae
-          test "$(git hash-object tests/task_abi_v1.rs)" = 74432339bd6fd924a4f73dbd85c3cce442679d91
+          test "$(git hash-object tests/task_abi_v1.rs)" = 0d2f1e238732111efeedfdc85bdde683f277a38e
           cargo test --test task_abi_v1 -- --nocapture
           cargo test --test preview_defer_recover
           cargo build --bin attoc
