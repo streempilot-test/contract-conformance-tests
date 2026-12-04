@@ -1,0 +1,60 @@
+name: Inductive debt and lease qualification
+on:
+  pull_request:
+    paths: ['.github/workflows/atto-inductive-debt-and-lease.yml']
+permissions: {}
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check exact public source and solver transcripts
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          while read -r backend sha; do
+            dir="$RUNNER_TEMP/$backend"
+            git init -q "$dir"
+            (
+              cd "$dir"
+              git -c credential.helper= fetch --quiet --depth=1 "https://github.com/atto-lang/atto-source.$backend.git" "$sha"
+              git checkout --quiet --detach FETCH_HEAD
+              test "$(git rev-parse HEAD)" = "$sha"
+              git log -1 --format='SOURCE_HEAD_TREE %H %T'
+              test "$(git hash-object formal/QuarantineDebtInduction.smt2)" = 81f77b3b1feadc224c338aedb93cbb8930e8fe17
+              test "$(git hash-object .github/workflows/quarantine-debt-induction.yml)" = 500e46b2dacbcaef792e30f6bba5c1189c548c5c
+              timeout 60s z3 formal/QuarantineDebtInduction.smt2 | tee "$RUNNER_TEMP/debt.log"
+              { for i in {1..8}; do echo unsat; done; for i in {1..7}; do echo sat; done; } | diff - "$RUNNER_TEMP/debt.log"
+              git diff --exit-code HEAD --
+              echo "DEBT_INDUCTION_PASS $backend $sha"
+            )
+          done <<'HEADS'
+          forge 9179a3f9d274876cb8556faa817207e1c9d7f7c8
+          cranelift 363a9e4978c454cca2ccb9edfdb5439e90abc37c
+          js d8299a51323fcf98cac461fa80d5fad22cb8dfba
+          wasm ce5c0e87efdd410ad90ec2d61878ff9ba7c8d473
+          HEADS
+          git init -q "$RUNNER_TEMP/conformance"
+          cd "$RUNNER_TEMP/conformance"
+          git -c credential.helper= fetch --quiet --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 1f4335ba7b8834870344f8701d3647855cf804c2
+          git checkout --quiet --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 1f4335ba7b8834870344f8701d3647855cf804c2
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/ExclusiveLeaseTaskInduction.smt2)" = 818dec947dc8eaf9573f938a93345aa46cb55f20
+          test "$(git hash-object .github/workflows/exclusive-lease-task-induction.yml)" = 30674232c77f1e822571a1fd3b3ff3602de276b0
+          timeout 60s z3 formal/ExclusiveLeaseTaskInduction.smt2 2> "$RUNNER_TEMP/lease.stderr" | tee "$RUNNER_TEMP/lease.log"
+          test ! -s "$RUNNER_TEMP/lease.stderr"
+          python3 - "$RUNNER_TEMP/lease.log" <<'PY'
+          import sys
+          from pathlib import Path
+          labels = ["init UNSAT","preservation UNSAT","epoch monotonic UNSAT","acquire increments UNSAT","release before physical exit UNSAT","stale token release UNSAT","foreign release UNSAT","done without settlement UNSAT","arbitrary scale acquire SAT","authenticated release SAT","settled done SAT","mutant early release SAT","mutant missing receipt SAT","mutant stale ticket SAT","mutant epoch reuse SAT","mutant done with lease SAT"]
+          expected = [x for label in labels for x in (label,label.split()[-1].lower())]
+          if Path(sys.argv[1]).read_text().splitlines()!=expected:
+              raise SystemExit("unexpected transcript")
+          print("EXCLUSIVE_LEASE_INDUCTION_PASS 8 UNSAT 8 SAT")
+          PY
+          git diff --exit-code HEAD --
