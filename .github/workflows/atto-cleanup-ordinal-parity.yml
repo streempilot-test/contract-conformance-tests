@@ -1,0 +1,70 @@
+name: Atto cleanup ordinal parity
+on:
+  push:
+    branches: [ci/atto-cleanup-ordinal-parity-20261204]
+    paths: ['.github/workflows/atto-cleanup-ordinal-parity.yml']
+permissions:
+  contents: read
+jobs:
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.java
+          ref: 14fabdae0cb26783d68a8dd4c9b90df601891b85
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 14fabdae0cb26783d68a8dd4c9b90df601891b85
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/main/java/dev/oreslang/runtime/CleanupCaptureMap.java)" = 0b826ae7dd154ffde6c91deac9259ee39be84ed6
+          mkdir -p "$RUNNER_TEMP/map"
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP/map" src/main/java/dev/oreslang/runtime/CleanupCaptureMap.java src/test/java/dev/oreslang/runtime/CleanupCaptureMapParity.java
+          java -cp "$RUNNER_TEMP/map" dev.oreslang.runtime.CleanupCaptureMapParity
+          java -Xint -cp "$RUNNER_TEMP/map" dev.oreslang.runtime.CleanupCaptureMapParity
+          git diff --exit-code HEAD
+  llvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.llvm
+          ref: ae0b8cb6c396369e360c244dd284ef73ba7a2238
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = ae0b8cb6c396369e360c244dd284ef73ba7a2238
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/main/cpp/oreslang/runtime/CleanupCaptureMap.hpp)" = b35e6ca88c74c050da7fb89ebe87bb540227a281
+          test "$(git hash-object tests/cleanup_capture_map_parity.cpp)" = 88e16f3e444e96203b8ec541dff45b1f41fe4799
+          for cxx in g++ clang++; do
+            "$cxx" -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/main/cpp/oreslang/runtime tests/cleanup_capture_map_parity.cpp -o "$RUNNER_TEMP/map"
+            "$RUNNER_TEMP/map"
+          done
+          clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Isrc/main/cpp/oreslang/runtime tests/cleanup_capture_map_parity.cpp -o "$RUNNER_TEMP/map"
+          "$RUNNER_TEMP/map"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -T:30 formal/cleanup-mask-equivalence-v1.smt2 | tee "$RUNNER_TEMP/proof"
+          printf 'unsat\nunsat\nsat\nsat\n' | diff - "$RUNNER_TEMP/proof"
+          git diff --exit-code HEAD
+  js:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.js
+          ref: 664cc272fb25f64721cb0d883b59749825c2b51b
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 664cc272fb25f64721cb0d883b59749825c2b51b
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/cleanup-capture-map.mjs)" = 62c9da9adaa8f56ab7987b39125443bbb2ce25f9
+          test "$(git hash-object tests/cleanup-capture-map.test.mjs)" = b90574b11b7bb84ce8c6c0512f01c331a11b18df
+          node --test tests/cleanup-capture-map.test.mjs
+          git diff --exit-code HEAD
