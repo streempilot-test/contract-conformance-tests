@@ -1,0 +1,83 @@
+name: Atto quarantine and retirement qualification
+on:
+  push:
+    branches: [ci/atto-quarantine-retirement-batch-20261204]
+    paths: ['.github/workflows/atto-quarantine-retirement-batch.yml']
+permissions:
+  contents: read
+jobs:
+  js:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.js
+          ref: 9e5aba83fdd0656f703f546cfaebc8447af1f4cf
+          path: fixed
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.js
+          ref: f18c84b738650aa705dab88f7c06cd7f3529fb4a
+          path: baseline
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Confirm prior host fails new quarantine test
+        run: |
+          set -euo pipefail
+          test "$(git -C fixed rev-parse HEAD)" = "9e5aba83fdd0656f703f546cfaebc8447af1f4cf"
+          test "$(git -C baseline rev-parse HEAD)" = "f18c84b738650aa705dab88f7c06cd7f3529fb4a"
+          git -C fixed log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git -C fixed hash-object src/portable-task-host-v4.mjs)" = b768fbb55990caa8730026acca634f1aa6a6171e
+          test "$(git -C fixed hash-object tests/portable-task-host-v4.test.mjs)" = 2bdbf62cc7c16dceccfa5736ac3826ee03d6b5d5
+          cp fixed/tests/portable-task-host-v4.test.mjs baseline/tests/
+          set +e
+          node --test baseline/tests/portable-task-host-v4.test.mjs > "$RUNNER_TEMP/baseline.log" 2>&1
+          rc=$?
+          set -e
+          cat "$RUNNER_TEMP/baseline.log"
+          test "$rc" -ne 0
+          grep -F 'not ok' "$RUNNER_TEMP/baseline.log"
+      - name: Actual host adapter regressions
+        run: |
+          set -euo pipefail
+          cd fixed
+          node --test tests/portable-task-host-v4.test.mjs
+          git diff --exit-code HEAD
+  java-proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.java
+          ref: c84aa8e887a7ed73fd5177dbfc36922b20cee8ab
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "c84aa8e887a7ed73fd5177dbfc36922b20cee8ab"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/FrameRetirementFence.smt2)" = 28f63b66d3642e3bbf6383bfd6c850d972028e7a
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -T:60 formal/FrameRetirementFence.smt2 | tee "$RUNNER_TEMP/proof.log"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat | diff - "$RUNNER_TEMP/proof.log"
+  retirement-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-platform-conformance
+          ref: 5895c5ce8021d14d6128ef1073456e43a94c851c
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "5895c5ce8021d14d6128ef1073456e43a94c851c"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          git hash-object formal/actor-session-retirement-attempts-v1.mjs
+          node formal/actor-session-retirement-attempts-v1.mjs
+          git diff --exit-code HEAD
