@@ -1,0 +1,58 @@
+name: LLVM identity ThreadSanitizer and resource order
+on:
+  push:
+    branches: [ci/llvm-1607-tsan-resource-order-1222-20261204]
+  pull_request:
+    paths: ['.github/workflows/llvm-1607-tsan-resource-order.yml']
+permissions:
+  contents: read
+jobs:
+  thread:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Exact combined native ThreadSanitizer qualification
+        run: |
+          set -euo pipefail
+          git init source
+          GIT_TERMINAL_PROMPT=0 git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git e1829406dc63698fc536827c941339ff3bb5f1b1
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = e1829406dc63698fc536827c941339ff3bb5f1b1
+          test "$(git rev-parse HEAD^{tree})" = 1caad5d8bde585651a1bbe37956072e9306ad4ae
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          g++ --version | head -1
+          export TSAN_OPTIONS=halt_on_error=1:exitcode=66
+          for suite in native_shared_domain_arena_test native_region_registry_test native_monotonic_domain_v1_test; do
+            g++ -std=c++17 -pthread -O1 -g -Wall -Wextra -Wpedantic -Werror -fsanitize=thread -fno-omit-frame-pointer -I src/main/cpp "tests/$suite.cpp" -o "$RUNNER_TEMP/native-tsan"
+            timeout 60s "$RUNNER_TEMP/native-tsan"
+            echo "INTEGRATED_TSAN_PASS $suite"
+          done
+          git diff --exit-code HEAD --
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Exact strict resource order proof
+        run: |
+          set -euo pipefail
+          git init source
+          GIT_TERMINAL_PROMPT=0 git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 3c0045bd3ec6525e5993e18820663b3f2c7b45e0
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 3c0045bd3ec6525e5993e18820663b3f2c7b45e0
+          test "$(git hash-object formal/StrictResourceOrder.smt2)" = 5bb8c0c9fd14b119c99bf2e74407367aaf473291
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 --version
+          timeout 60s z3 -smt2 formal/StrictResourceOrder.smt2 2> "$RUNNER_TEMP/proof.err" | tee "$RUNNER_TEMP/proof.out"
+          test ! -s "$RUNNER_TEMP/proof.err"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          labels=["edge strictly increases UNSAT","same rank reacquisition denied UNSAT","descending acquisition denied UNSAT","two edge composition UNSAT","three task cycle UNSAT","acyclic chain SAT","mutant equal rank cycle SAT","mutant omitted guard cycle SAT"]
+          expected=[v for l in labels for v in (l,l.split()[-1].lower())]
+          assert (Path(os.environ["RUNNER_TEMP"])/"proof.out").read_text().splitlines()==expected
+          print("STRICT_RESOURCE_ORDER_PASS 5 UNSAT 3 SAT")
+          PY
