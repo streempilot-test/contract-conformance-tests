@@ -1,0 +1,70 @@
+name: Cleanup composition and two-task qualification
+on:
+  pull_request:
+    paths: ['.github/workflows/atto-cleanup-composition-and-two-task.yml']
+permissions: {}
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify exact public proofs and eight mutations
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          while read -r backend sha; do
+            dir="$RUNNER_TEMP/$backend"
+            git init -q "$dir"
+            (
+              cd "$dir"
+              git -c credential.helper= fetch --quiet --depth=1 "https://github.com/atto-lang/atto-source.$backend.git" "$sha"
+              git checkout --quiet --detach FETCH_HEAD
+              test "$(git rev-parse HEAD)" = "$sha"
+              git log -1 --format='SOURCE_HEAD_TREE %H %T'
+              baseline=verification/formal/cleanup-ticket-lifecycle-v1.smt2
+              file=verification/formal/cleanup-receipt-drain-composition-v1.smt2
+              test "$(git hash-object "$baseline")" = 99da860d2dfb0889ec1d74d320aab68949e42841
+              test "$(git hash-object "$file")" = 813981e269a03351ad90f0dda439e600ac24f922
+              test "$(git hash-object .github/workflows/cleanup-ticket-lifecycle-v1.yml)" = fd9c1212161d4bb6ae112e62c0747b7f3b7c46f1
+              timeout 60s z3 "$baseline" | tee "$RUNNER_TEMP/baseline.log"
+              { for i in $(seq 1 12); do echo unsat; done; for i in $(seq 1 6); do echo sat; done; } | diff - "$RUNNER_TEMP/baseline.log"
+              model=$(cat "$file")
+              actual=$(timeout 60s z3 "$file")
+              expected=$({ for i in $(seq 1 10); do echo unsat; done; for i in $(seq 1 3); do echo sat; done; })
+              test "$actual" = "$expected"
+              printf '%s\n' "$actual"
+              mutation() {
+                local old="$1" new="$2" query="$3" changed actual
+                test "$(printf '%s\n' "$model" | grep -Fo -- "$old" | wc -l)" -eq 1
+                changed=${model/"$old"/"$new"}
+                test "$changed" != "$model"
+                actual=$(printf '%s\n' "$changed" | timeout 60s z3 -in)
+                local -a results
+                mapfile -t results <<< "$actual"
+                test "${#results[@]}" -eq 13
+                test "${results[query-1]}" = sat
+                echo "COMPOSITION_MUTANT_DETECTED $query"
+              }
+              ack='(and (= op 1) (not published) (> active 0) (= presented_generation generation) (= presented_ticket active))'
+              pub='(and (= op 2) (not published) (= remaining 0) (= active 0))'
+              mutation "$ack" '(and (= op 1) (not published) (> active 0) (= presented_generation generation) true)' 3
+              mutation "$ack" '(and (= op 1) (not published) (> active 0) true (= presented_ticket active))' 4
+              mutation "$ack" '(and (= op 1) (not published) (>= active 0) (= presented_generation generation) (= presented_ticket active))' 5
+              mutation "$pub" '(and (= op 2) (not published))' 6
+              mutation "$pub" '(and (= op 2) true (= remaining 0) (= active 0))' 7
+              mutation '(< issued bound)' '(<= issued bound)' 8
+              mutation '(ite ack (- remaining 1) remaining)' '(ite ack 0 remaining)' 9
+              mutation '(and ack (> incoming kind))' '(and ack (>= incoming kind))' 10
+              git diff --exit-code HEAD --
+              echo "COMPOSITION_PASS $backend $sha"
+            )
+          done <<'HEADS'
+          java fe69e63d3619962910b901399c734a9de335c657
+          llvm a79a848aeca04abc86f735cf73995bc14e55bddb
+          rs f1e10828aaceb10572de9f9a4208babaac2bf368
+          js ba9cb8826f96b37d034a250568db2ce727351767
+          HEADS
