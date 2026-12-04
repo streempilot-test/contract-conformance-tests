@@ -1,0 +1,53 @@
+name: Cooperative lease parity qualification
+on:
+  pull_request:
+    paths: ['.github/workflows/cooperative-lease-parity.yml']
+permissions: {}
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify public head, model, gate and exact reference outcomes
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          node --version
+          while read -r backend sha; do
+            dir="$RUNNER_TEMP/$backend"
+            git init -q "$dir"
+            (
+              cd "$dir"
+              git -c credential.helper= fetch --quiet --depth=1 "https://github.com/atto-lang/atto-source.$backend.git" "$sha"
+              git checkout --quiet --detach FETCH_HEAD
+              test "$(git rev-parse HEAD)" = "$sha"
+              git log -1 --format='SOURCE_HEAD_TREE %H %T'
+              model=formal/cooperative-lease-retirement-reference.mjs
+              test "$(git hash-object "$model")" = 8cbb513a48a3c5f86e827148a0a6236f851d7bc4
+              test "$(git hash-object .github/workflows/cooperative-lease-retirement-reference.yml)" = 1b3bacdec29be9b3a0bdc0a6c9fa48d9fca2e648
+              timeout 60s node "$model" | tee "$RUNNER_TEMP/$backend.log"
+              node --input-type=module - "$RUNNER_TEMP/$backend.log" <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const prefix='COOPERATIVE_LEASE_RETIREMENT_REFERENCE_PASS ';
+          const line=fs.readFileSync(process.argv[2],'utf8').trim();
+          assert.ok(line.startsWith(prefix));
+          const r=JSON.parse(line.slice(prefix.length));
+          assert.deepEqual(r.map(x=>x.mode),['reference','publish-in-resume','release-in-resume','overwrite-reason','done-before-receipt','hide-cleanup-failure']);
+          assert.deepEqual([r[0].states,r[0].edges,r[0].violations,r[0].witnesses],[52,87,0,8]);
+          for(const x of r.slice(1))assert.ok(x.violations>0 && x.first.trace.length>0);
+          JS
+              git diff --exit-code HEAD --
+              echo "LEASE_PARITY_PASS $backend $sha"
+            )
+          done <<'HEADS'
+          java ec014080e5bc79e2ced7e897818a388017cc4e5b
+          rs c6ee9284538509cb3d0c86bedfcc0d32c4e5eab2
+          llvm 7d9b11f297b5b7ae65096405e991bb40eb4cb08a
+          forge df65ed23b35672f9ba7d42b76f3cdc1026979e70
+          wasm 72fe9888b97ecfa442115bbef00d6c0eca15e9a0
+          net e149dd2033a522d870b9f81c5c5d1cd9787dcceb
+          cranelift 90e3683467f697ebfec1737a09a2841521f3f494
+          js 41e3fe4b4773b27018f2f8b3c9ff29f79f9fc3e9
+          HEADS
