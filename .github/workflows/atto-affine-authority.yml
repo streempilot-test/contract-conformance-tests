@@ -1,0 +1,28 @@
+name: Atto affine task authority
+on:
+  push:
+    branches: [ci/atto-affine-authority-20261204]
+    paths: ['.github/workflows/atto-affine-authority.yml']
+permissions:
+  contents: read
+jobs:
+  authority:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.rs
+          ref: 5e9073ca6b358104c487414be697d24c9f1d8c56
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "5e9073ca6b358104c487414be697d24c9f1d8c56"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object verification/task-settlement-cas/src/lib.rs)" = 5bcf2520da2c1fc669ed79cd1f0251ceea1bf8f5
+          cd verification/task-settlement-cas
+          rustc --edition=2021 --test src/lib.rs -o "$RUNNER_TEMP/gate"
+          "$RUNNER_TEMP/gate"
+          cargo test --features loom
+          sha256sum Cargo.lock
+          git diff --exit-code HEAD
