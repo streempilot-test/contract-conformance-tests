@@ -1,0 +1,21 @@
+name: Public shutdown poll model
+on:
+  push:
+    branches: ['ci/public-tenant-socket-broker-20261204']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Replay exact public reference
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/registry-shutdown-poll.mjs)" = 81ff7092a4ecd2cacd777161c84f2007b7a4e4f7
+          node formal/registry-shutdown-poll.mjs | tee /tmp/poll.json
+          node -e 'const r=require("/tmp/poll.json");if(r.baseline.states!==41||r.baseline.edges!==113||r.controls.length!==4||r.controls.some(x=>!x.violation))process.exit(1)'
+          git log -1 --format='CARRIER_HEAD_TREE %H %T'
