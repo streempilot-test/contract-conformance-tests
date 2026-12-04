@@ -1,0 +1,30 @@
+name: Atto multislot task lifecycle TLC
+on:
+  push:
+    branches: [ci/atto-task-multislot-tlc-20261203]
+    paths: ['.github/workflows/atto-task-multislot-tlc-20261203.yml']
+permissions:
+  contents: read
+jobs:
+  tlc:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-platform-conformance
+          ref: fa9cb8a5c52c0233188ba093eeb81cda2c7db720
+          persist-credentials: false
+      - name: Verify exact source and execute TLC baseline and mutants
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "fa9cb8a5c52c0233188ba093eeb81cda2c7db720"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/TaskMultiSlotLifecycle.tla)" = 97cc45b048b880b84e7812edc5d3657dba2024aa
+          test "$(git hash-object formal/TaskMultiSlotLifecycle.cfg)" = 9749ff04bf4fe803409d2163e3e42dad5f0b5e03
+          test "$(git hash-object formal/verify-task-multislot-tlc.sh)" = d513c4bbc2cfcd00b51368e7cb0c527d9f30c0ee
+          curl --fail --location --retry 2 https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar -o "$RUNNER_TEMP/tla2tools.jar"
+          sha256sum "$RUNNER_TEMP/tla2tools.jar"
+          java -version
+          bash formal/verify-task-multislot-tlc.sh "$RUNNER_TEMP/tla2tools.jar"
+          git diff --exit-code HEAD
