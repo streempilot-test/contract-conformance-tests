@@ -1,0 +1,80 @@
+name: Atto CAS interleavings and native continuation races
+on:
+  push:
+    branches: [ci/atto-task-cas-native-races-20261204]
+    paths: ['.github/workflows/atto-task-cas-native-races.yml']
+permissions:
+  contents: read
+jobs:
+  rust-cas:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.rs
+          ref: a756ab9edd971202bd230ea59f6e183cc20057ae
+          persist-credentials: false
+      - name: Pin and execute identical std and Loom implementation
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "a756ab9edd971202bd230ea59f6e183cc20057ae"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object verification/task-settlement-cas/src/lib.rs)" = 22a6affb2b3849db681727e02d56aafd91580187
+          test "$(git hash-object verification/task-settlement-cas/Cargo.toml)" = efddb5d42afc75b300b4381eab2ab87cb1dba56a
+          cd verification/task-settlement-cas
+          rustc --version
+          rustc --edition=2021 --test src/lib.rs -o "$RUNNER_TEMP/task-gate"
+          "$RUNNER_TEMP/task-gate"
+          cargo test --features loom
+          sha256sum Cargo.lock
+      - name: Mutation must violate one terminal winner under Loom
+        run: |
+          set -euo pipefail
+          cd verification/task-settlement-cas
+          sed -i 's/self.state.compare_exchange(old,next,O,O).is_ok()/if self.state.load(O)==old { self.state.store(next,O); true } else { false }/' src/lib.rs
+          set +e
+          cargo test --features loom cancel_completion_race -- --nocapture > "$RUNNER_TEMP/mutation.log" 2>&1
+          rc=$?
+          set -e
+          cat "$RUNNER_TEMP/mutation.log"
+          test "$rc" -ne 0
+          grep -F 'one terminal winner' "$RUNNER_TEMP/mutation.log"
+          git restore src/lib.rs
+          git diff --exit-code HEAD
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.llvm
+            head: b263b0c708d42bd79adaaaead1e0c4bea1422e13
+            inc: src/main/cpp
+          - repo: atto-source.forge
+            head: b7e3882dafb1b7155a5bda365adbc52557b22838
+            inc: shared
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/${{ matrix.repo }}
+          ref: ${{ matrix.head }}
+          persist-credentials: false
+      - name: Exact source, GCC and Clang actual concurrency
+        env:
+          PIN: ${{ matrix.head }}
+          INC: ${{ matrix.inc }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$PIN"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object "$INC/oreslang/runtime/NativeSelectContinuationFence.hpp")" = bcebf672c7c7c1bdc2a9dff5b96b51179c7f0ec5
+          test "$(git hash-object tests/native_continuation_three_way_test.cpp)" = 9df1762aa1bfb8bb812a427b643f15a85624475a
+          for cxx in g++ clang++; do
+            "$cxx" -std=c++20 -O2 -pthread -Wall -Wextra -Wpedantic -Werror -I"$INC" tests/native_continuation_three_way_test.cpp -o "$RUNNER_TEMP/races"
+            timeout 120 "$RUNNER_TEMP/races"
+          done
+          clang++ -std=c++20 -O1 -g -pthread -fsanitize=address,undefined -fno-sanitize-recover=all -I"$INC" tests/native_continuation_three_way_test.cpp -o "$RUNNER_TEMP/races-san"
+          timeout 120 "$RUNNER_TEMP/races-san"
+          git diff --exit-code HEAD
