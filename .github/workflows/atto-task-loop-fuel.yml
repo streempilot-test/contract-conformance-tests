@@ -1,0 +1,31 @@
+name: Atto task loop fuel proof
+on:
+  push:
+    branches: [ci/atto-task-loop-fuel-20261204]
+    paths: ['.github/workflows/atto-task-loop-fuel.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-platform-conformance
+          ref: 819e9f7ae531da86d6ade353fa5b747bd74dbb6e
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "819e9f7ae531da86d6ade353fa5b747bd74dbb6e"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/TaskLoopFuel.smt2)" = 3356ff2d2ec483ffecec1aa6021c8ef59447400c
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -T:30 formal/TaskLoopFuel.smt2 | tee "$RUNNER_TEMP/result"
+          { for i in {1..5}; do echo unsat; done; for i in {1..3}; do echo sat; done; } | diff - "$RUNNER_TEMP/result"
+          sed '/^(define-fun next /s/(bvsub fuel (_ bv1 32))/fuel/' formal/TaskLoopFuel.smt2 > "$RUNNER_TEMP/mutant.smt2"
+          ! cmp -s formal/TaskLoopFuel.smt2 "$RUNNER_TEMP/mutant.smt2"
+          z3 -T:30 "$RUNNER_TEMP/mutant.smt2" > "$RUNNER_TEMP/mutant.log"
+          test "$(sed -n '1p' "$RUNNER_TEMP/mutant.log")" = sat
+          echo TASK_FUEL_MUTANT_DETECTED
