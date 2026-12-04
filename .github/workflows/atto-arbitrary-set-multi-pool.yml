@@ -22,11 +22,16 @@ jobs:
           test "$(git rev-parse HEAD)" = 39d8d6a52d0b94efe7d0afa58e7c5119c9695873
           test "$(git hash-object formal/MultiPoolArbitrarySet.smt2)" = 7029f9b6c9b220901f10f5c34a4cfd0127c9e904
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
-          timeout 90s z3 -smt2 formal/MultiPoolArbitrarySet.smt2 2> "$RUNNER_TEMP/proof.err" | tee "$RUNNER_TEMP/proof.out"
-          test ! -s "$RUNNER_TEMP/proof.err"
-          echo '--- exact solver transcript ---'
+          set +e
+          timeout 90s z3 -smt2 formal/MultiPoolArbitrarySet.smt2 > "$RUNNER_TEMP/proof.out" 2> "$RUNNER_TEMP/proof.err"
+          rc=$?
+          set -e
+          echo "--- solver stdout (rc=$rc) ---"
           cat "$RUNNER_TEMP/proof.out"
-          echo '--- end transcript ---'
+          echo "--- solver stderr ---"
+          cat "$RUNNER_TEMP/proof.err"
+          test "$rc" -eq 0
+          test ! -s "$RUNNER_TEMP/proof.err"
           { for i in {1..10}; do echo unsat; done; for i in {1..4}; do echo sat; done; } | diff -u - "$RUNNER_TEMP/proof.out"
           echo 'ARBITRARY_SET_BASELINE_PASS 10 UNSAT 4 SAT'
           git diff --exit-code HEAD --
