@@ -1,0 +1,64 @@
+name: LLVM identity exhaustion and finite epoch proof
+on:
+  push:
+    branches: [ci/llvm-domain-identity-1594-epoch-1209-20261204]
+  pull_request:
+    paths: ['.github/workflows/llvm-domain-identity-1594.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Exact public source checkout and native boundary tests
+        run: |
+          set -euo pipefail
+          git init source
+          GIT_TERMINAL_PROMPT=0 git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 3cc551279f0f53abf9869a740759d08a854a6df2
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 3cc551279f0f53abf9869a740759d08a854a6df2
+          test "$(git hash-object src/main/cpp/oreslang/runtime/SharedDomainArena.hpp)" = 4ade47396e2676f61144ebf7000efc8e270540bf
+          test "$(git hash-object tests/native_shared_domain_arena_test.cpp)" = b35a855fa1453bd506bad483ec97d2444cd82516
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          for cc in g++ clang++; do
+            "$cc" --version | head -1
+            for opt in 1 2; do
+              "$cc" -std=c++17 -pthread -O"$opt" -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -I src/main/cpp tests/native_shared_domain_arena_test.cpp -o "$RUNNER_TEMP/domain-test"
+              for i in $(seq 1 4); do
+                timeout 30s "$RUNNER_TEMP/domain-test" | tee "$RUNNER_TEMP/domain.out"
+                grep -Fx 'shared domain arena tests passed' "$RUNNER_TEMP/domain.out"
+                echo "DOMAIN_NATIVE_PASS $cc O$opt repeat=$i"
+              done
+            done
+          done
+          git diff --exit-code HEAD --
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Exact public proof and ordered transcript
+        run: |
+          set -euo pipefail
+          git init source
+          GIT_TERMINAL_PROMPT=0 git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git ec8e4cf3e990317b6b37354272f91a97fdba6019
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = ec8e4cf3e990317b6b37354272f91a97fdba6019
+          test "$(git hash-object formal/LeaseEpochExhaustion.smt2)" = 8a32f0ba480c3885b54299c4ded6a8c587684331
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 --version
+          timeout 60s z3 -smt2 formal/LeaseEpochExhaustion.smt2 2> "$RUNNER_TEMP/epoch.stderr" | tee "$RUNNER_TEMP/epoch.out"
+          test ! -s "$RUNNER_TEMP/epoch.stderr"
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          labels=["acquire strictly advances UNSAT","exhaustion denies acquisition UNSAT","zero never issued UNSAT","old epoch denied UNSAT","foreign owner denied UNSAT","running owner denied UNSAT","last epoch issued SAT","last epoch can retire SAT","mutant wrapping increment SAT","mutant owner only authentication SAT"]
+          expected=[line for label in labels for line in (label,label.split()[-1].lower())]
+          if (Path(os.environ["RUNNER_TEMP"])/"epoch.out").read_text().splitlines()!=expected:
+              raise SystemExit("incorrect proof transcript")
+          print("LEASE_EPOCH_EXHAUSTION_PASS 6 UNSAT 4 SAT")
+          PY
