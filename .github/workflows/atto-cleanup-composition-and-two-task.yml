@@ -1,0 +1,99 @@
+name: Cleanup composition and two-task qualification
+on:
+  pull_request:
+    paths: ['.github/workflows/atto-cleanup-composition-and-two-task.yml']
+permissions: {}
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify exact public proofs and eight mutations
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          while read -r backend sha; do
+            dir="$RUNNER_TEMP/$backend"
+            git init -q "$dir"
+            (
+              cd "$dir"
+              git -c credential.helper= fetch --quiet --depth=1 "https://github.com/atto-lang/atto-source.$backend.git" "$sha"
+              git checkout --quiet --detach FETCH_HEAD
+              test "$(git rev-parse HEAD)" = "$sha"
+              git log -1 --format='SOURCE_HEAD_TREE %H %T'
+              baseline=verification/formal/cleanup-ticket-lifecycle-v1.smt2
+              file=verification/formal/cleanup-receipt-drain-composition-v1.smt2
+              test "$(git hash-object "$baseline")" = 99da860d2dfb0889ec1d74d320aab68949e42841
+              test "$(git hash-object "$file")" = 813981e269a03351ad90f0dda439e600ac24f922
+              test "$(git hash-object .github/workflows/cleanup-ticket-lifecycle-v1.yml)" = fd9c1212161d4bb6ae112e62c0747b7f3b7c46f1
+              timeout 60s z3 "$baseline" | tee "$RUNNER_TEMP/baseline.log"
+              { for i in $(seq 1 12); do echo unsat; done; for i in $(seq 1 6); do echo sat; done; } | diff - "$RUNNER_TEMP/baseline.log"
+              model=$(cat "$file")
+              actual=$(timeout 60s z3 "$file")
+              expected=$({ for i in $(seq 1 10); do echo unsat; done; for i in $(seq 1 3); do echo sat; done; })
+              test "$actual" = "$expected"
+              printf '%s\n' "$actual"
+              mutation() {
+                local old="$1" new="$2" query="$3" changed actual
+                test "$(printf '%s\n' "$model" | grep -Fo -- "$old" | wc -l)" -eq 1
+                changed=${model/"$old"/"$new"}
+                test "$changed" != "$model"
+                actual=$(printf '%s\n' "$changed" | timeout 60s z3 -in)
+                local -a results
+                mapfile -t results <<< "$actual"
+                test "${#results[@]}" -eq 13
+                test "${results[query-1]}" = sat
+                echo "COMPOSITION_MUTANT_DETECTED $query"
+              }
+              ack='(and (= op 1) (not published) (> active 0) (= presented_generation generation) (= presented_ticket active))'
+              pub='(and (= op 2) (not published) (= remaining 0) (= active 0))'
+              mutation "$ack" '(and (= op 1) (not published) (> active 0) (= presented_generation generation) true)' 3
+              mutation "$ack" '(and (= op 1) (not published) (> active 0) true (= presented_ticket active))' 4
+              mutation "$ack" '(and (= op 1) (not published) (>= active 0) (= presented_generation generation) (= presented_ticket active))' 5
+              mutation "$pub" '(and (= op 2) (not published))' 6
+              mutation "$pub" '(and (= op 2) true (= remaining 0) (= active 0))' 7
+              mutation '(< issued bound)' '(<= issued bound)' 8
+              mutation '(ite ack (- remaining 1) remaining)' '(ite ack 0 remaining)' 9
+              mutation '(and ack (> incoming kind))' '(and ack (>= incoming kind))' 10
+              git diff --exit-code HEAD --
+              echo "COMPOSITION_PASS $backend $sha"
+            )
+          done <<'HEADS'
+          java dc59fb1349621293bd481127913dc61523e0eab5
+          llvm 981ca3bb307ef26a38656f870cca12ac048afec1
+          wasm 1470d17cb56c25a6d2420670b8bbeaa1306f059c
+          cranelift 80f48d1b3710d1048b56ed87f834b663a1dbc4bf
+          HEADS
+  two-task:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify exact two-task model
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init -q "$RUNNER_TEMP/conformance"
+          cd "$RUNNER_TEMP/conformance"
+          git -c credential.helper= fetch --quiet --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 4529ebb22c9df548d9b6e0517261d3c555c1df81
+          git checkout --quiet --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 4529ebb22c9df548d9b6e0517261d3c555c1df81
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/two-task-exclusive-lease-conservation.mjs)" = fc9e922b799124a1aeba7473e0fbe7c444a18c0f
+          timeout 60s node formal/two-task-exclusive-lease-conservation.mjs | tee "$RUNNER_TEMP/two-task.log"
+          node --input-type=module - "$RUNNER_TEMP/two-task.log" <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const prefix='TWO_TASK_LEASE_CONSERVATION_PASS ';
+          const s=fs.readFileSync(process.argv[2],'utf8').trim();
+          assert.ok(s.startsWith(prefix));
+          const r=JSON.parse(s.slice(prefix.length));
+          assert.deepEqual(r.map(x=>x.mode),['reference','early-release','done-with-lease','done-without-receipt','stale-release']);
+          assert.deepEqual([r[0].states,r[0].edges,r[0].violations,r[0].terminalPatterns],[180,372,0,4]);
+          assert.deepEqual(r.slice(1).map(x=>x.violations),[60,20,60,24]);
+          JS
+          git diff --exit-code HEAD --
