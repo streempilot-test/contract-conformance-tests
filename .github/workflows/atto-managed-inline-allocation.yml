@@ -1,0 +1,25 @@
+name: Atto managed inline allocation probe
+on:
+  push:
+    branches: [ci/atto-managed-inline-allocation-20261204]
+    paths: ['.github/workflows/atto-managed-inline-allocation.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.rs
+          ref: 592377883109d85e3f09ba4eb8e50a756639d8a3
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "592377883109d85e3f09ba4eb8e50a756639d8a3"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object verification/task-settlement-cas/managed_inline_allocation.rs)" = f725b9ea27894153c1590eaf1caf17ac911ee402
+          test "$(git hash-object verification/task-settlement-cas/src/lib.rs)" = d99bdc92e32f95181b3a3eb2fd9153ef6eff3bd7
+          bash verification/task-settlement-cas/check-managed-inline-allocation.sh
+          git diff --exit-code HEAD
