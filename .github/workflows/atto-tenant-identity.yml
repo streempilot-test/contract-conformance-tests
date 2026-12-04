@@ -1,0 +1,36 @@
+name: Atto tenant identity parity
+on:
+  push:
+    branches: [ci/atto-tenant-identity-20261204]
+    paths: ['.github/workflows/atto-tenant-identity.yml']
+permissions:
+  contents: read
+jobs:
+  wasm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.wasm
+          ref: 617ab6326d9916e35d7a33586152b9c4a77683e0
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "617ab6326d9916e35d7a33586152b9c4a77683e0"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/tenant-vm.mjs)" = 3b70bcc5c4d530e2105f49ed9112e74149be3350
+          test "$(git hash-object tests/tenant-id-native-parity.test.mjs)" = a2c9395cb850a2b4933e26b0d679d7cfd43034fa
+          node --test tests/tenant-id-native-parity.test.mjs
+          cp src/tenant-vm.mjs "$RUNNER_TEMP/fixed"
+          git fetch --no-tags origin f7c5ee97c003f8b9688bf853d2186a92d2baf4f2
+          git show f7c5ee97c003f8b9688bf853d2186a92d2baf4f2:src/tenant-vm.mjs > src/tenant-vm.mjs
+          set +e
+          node --test tests/tenant-id-native-parity.test.mjs > "$RUNNER_TEMP/old.log" 2>&1
+          rc=$?
+          set -e
+          cat "$RUNNER_TEMP/old.log"
+          test "$rc" -ne 0
+          grep -F 'Missing expected exception' "$RUNNER_TEMP/old.log"
+          cp "$RUNNER_TEMP/fixed" src/tenant-vm.mjs
+          git diff --exit-code HEAD
