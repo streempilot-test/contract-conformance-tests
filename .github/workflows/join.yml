@@ -1,0 +1,21 @@
+name: Public socket broker join model
+on:
+  push:
+    branches: ['ci/public-socket-join-model-20261204']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exact model replay
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/registry-socket-broker-join.mjs)" = 74872d04b045cb624170c226a1f604b64546001a
+          node formal/registry-socket-broker-join.mjs | tee /tmp/join.json
+          node -e 'const r=require("/tmp/join.json");if(r.baseline.states!==33||r.baseline.attempts!==297||r.baseline.edges!==102||r.controls.length!==4||r.controls.some(x=>!x.violation))process.exit(1)'
+          git log -1 --format='CARRIER_HEAD_TREE %H %T'
