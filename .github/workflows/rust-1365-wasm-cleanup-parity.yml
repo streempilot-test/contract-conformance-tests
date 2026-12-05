@@ -22,7 +22,7 @@ jobs:
           test "$(git hash-object src/actor_task_lifecycle.rs)" = 043db5097e1f85d4bf7f176c517a487b1017789c
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
           rustc --version
-          cargo test --lib actor_task_lifecycle::tests -- --nocapture | tee "$RUNNER_TEMP/rust.out"
+          cargo test --test actor_task_lifecycle_product -- --nocapture | tee "$RUNNER_TEMP/rust.out"
           for name in full_width_cleanup_lifo_blocks_retirement_and_replay cancelled_suspension_needs_physical_return_and_cleanup_receipt quarantined_cleanup_retains_debt_and_blocks_sibling_claim; do
             grep -E "test .*::$name \.\.\. ok$" "$RUNNER_TEMP/rust.out"
           done
