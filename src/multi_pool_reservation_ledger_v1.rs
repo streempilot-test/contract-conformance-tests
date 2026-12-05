@@ -147,8 +147,8 @@ mod tests {
                         Err(e) => { assert_eq!(e, LedgerError::Exhausted); 0 }
                     }
                 };
-                let a = s.spawn(|| worker([Some(2), Some(1), None], [2, 1, 0]));
-                let b = s.spawn(|| worker([Some(1), None, Some(2)], [1, 0, 2]));
+                let a = s.spawn(move || worker([Some(2), Some(1), None], [2, 1, 0]));
+                let b = s.spawn(move || worker([Some(1), None, Some(2)], [1, 0, 2]));
                 assert_eq!(a.join().unwrap() + b.join().unwrap(), 1);
             });
             assert_eq!(l.used(), Ok([0; 3]));
