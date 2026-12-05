@@ -33,6 +33,6 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/forge"
-          "$CXX" -std=c++17 -O"$OPT" -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -I . verification/carrier_topology_plan_test.cpp -o "$RUNNER_TEMP/numa-test"
+          "$CXX" -std=c++17 -O"$OPT" -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -I runtime verification/carrier_topology_plan_test.cpp -o "$RUNNER_TEMP/numa-test"
           timeout 60s env ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/numa-test"
           echo "NUMA_CARRIER_PASS $CXX O$OPT ASAN_UBSAN"
