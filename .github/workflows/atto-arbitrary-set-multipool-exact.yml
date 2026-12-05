@@ -17,16 +17,16 @@ jobs:
           sudo apt-get install -y --no-install-recommends z3 libz3-4
           git init -q "$RUNNER_TEMP/conformance"
           cd "$RUNNER_TEMP/conformance"
-          git -c credential.helper= fetch --quiet --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 54cf086559d5d1903303049c4b857a3a7bc226e3
+          git -c credential.helper= fetch --quiet --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 34d622897f9d1f0d427ab29a402cedd4ccd82b71
           git checkout --quiet --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = 54cf086559d5d1903303049c4b857a3a7bc226e3
-          test "$(git hash-object formal/MultiPoolArbitrarySet.smt2)" = d93bb0bb79dc7771990801790da5ddd2d875a890
-          test "$(git hash-object formal/verify_multi_pool_arbitrary_set.py)" = d4fc1aaa72442b0ebb928864de21da5b6821009a
-          test "$(git hash-object .github/workflows/multi-pool-arbitrary-set.yml)" = ec4b650ef04bd4f7d93cc6bc00b19488fc6b30da
+          test "$(git rev-parse HEAD)" = 34d622897f9d1f0d427ab29a402cedd4ccd82b71
+          test "$(git hash-object formal/MultiPoolArbitrarySet.smt2)" = 550edd2a94513da7a646fa419fbb45a061e5f5dc
+          test "$(git hash-object formal/verify_multi_pool_arbitrary_set.py)" = ada1e64c0d2bc63d3b3840092999251e173f2c40
+          test "$(git hash-object .github/workflows/multi-pool-arbitrary-set.yml)" = b20ee0abac26c353a4af989def7c801972af1bdf
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
           timeout 90s z3 -smt2 formal/MultiPoolArbitrarySet.smt2 2> "$RUNNER_TEMP/z3.err" | tee "$RUNNER_TEMP/z3.out"
           test ! -s "$RUNNER_TEMP/z3.err"
           { for i in {1..11}; do echo unsat; done; for i in {1..4}; do echo sat; done; } | diff - "$RUNNER_TEMP/z3.out"
           python3 formal/verify_multi_pool_arbitrary_set.py | tee "$RUNNER_TEMP/mutants.out"
           { for item in empty-selection reserve-capacity release-underflow unselected-update negative-amount; do echo "ARBITRARY_SET_MUTANT_DETECTED $item"; done; echo 'ARBITRARY_SET_VERIFICATION_PASS z3=4.13.3.0 queries=15 mutants=5'; } | diff - "$RUNNER_TEMP/mutants.out"
-          echo "ARBITRARY_SET_EXACT_HEAD_PASS 54cf086559d5d1903303049c4b857a3a7bc226e3"
+          echo "ARBITRARY_SET_EXACT_HEAD_PASS 34d622897f9d1f0d427ab29a402cedd4ccd82b71"
