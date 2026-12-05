@@ -1,0 +1,50 @@
+name: Eight backend STOP ranking mutation qualification
+on:
+  push:
+    branches: ['ci/atto-stop-rank-mutations-dec05']
+permissions: {}
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Replay verified public revision models in both Python modes
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 --version
+          mkdir -p "$RUNNER_TEMP/git-home"
+          export HOME="$RUNNER_TEMP/git-home" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 PYTHONDONTWRITEBYTECODE=1
+          cd "$RUNNER_TEMP"
+          python3 - <<'PY'
+          import pathlib, subprocess
+          repos = [["forge","b4dd233ef93e83f99ff322bbbfdad74629c76bac",8],["llvm","6c8e082f78e0d471eca8152badc06587f8f36f46",8],["net","a56d5adc041d79a38f0f73a5f437f67e5f67e660",8],["cranelift","5399d908a7cfe68659f04b76e98c8d7ce2652cdf",8],["rs","b63217c0c2a15104c6ca2a5fd332e157553d2fda",13],["java","edc44bb8712170f7fadae2c95af803e990f1ec7e",13],["js","89e74740f1d98127b0ec7983d090719c6e539ae6",13],["wasm","bbced0fbdd0ceb0692148683725bcd49b3873aee",13]]
+          names = [('claim_without_precheck',1),('remove_empty_queue',1),('settle_without_receipt',1),('exit_busy_worker',1),('return_with_debt',1),('return_with_queue',1),('underweight_queue_rank',3),('disabled_progress_choice',8),('double_settle_at_zero',1),('exit_with_precheck',1),('rank_ignores_return',3),('physical_ignores_peer',4),('choose_exit_before_abandon',8)]
+          blobs = {8:('9a0c653e8d6d3d2501664d1b7a86a310072c13a2','8b1345efba49e60760c087592c0a7ab3536b4701'),13:('f631462c662ded1716e38664f7fa80cbb80d7ab5','2226911289e3c039c86ab2a267cee4e16c5b5ca1')}
+          def git(dest,*args):
+              return subprocess.check_output(['git',*args],cwd=dest,text=True).strip()
+          for name,sha,count in repos:
+              dest=pathlib.Path(name)
+              dest.mkdir()
+              git(dest,'init','-q')
+              git(dest,'-c','credential.helper=','-c','http.extraheader=','fetch','--depth=1','--no-tags','https://github.com/atto-lang/atto-source.'+name+'.git',sha)
+              git(dest,'checkout','--detach','FETCH_HEAD')
+              if git(dest,'rev-parse','HEAD')!=sha:
+                  raise SystemExit('wrong source head '+name)
+              files=[('formal/CarrierStopQuiescenceRank.smt2','780a90fbeaf71d6d138df4c206ff361797d2989d'),('verification/carrier_stop_rank_mutations.py',blobs[count][0]),('.github/workflows/carrier-stop-quiescence-rank.yml',blobs[count][1])]
+              for file,blob in files:
+                  if git(dest,'hash-object',file)!=blob:
+                      raise SystemExit('wrong blob '+name+' '+file)
+              expected=[f'STOP_RANK_MUTANT_DETECTED {n} {q}' for n,q in names[:count]]+[f'STOP_RANK_MUTATION_PASS 10 UNSAT 7 SAT {count} MUTANTS']
+              for flags in ([],['-O']):
+                  p=subprocess.run(['python3',*(['-I'] if count==13 else []),*flags,files[1][0]],cwd=dest,capture_output=True,text=True,timeout=180,check=True)
+                  print(p.stdout,end='')
+                  if p.stderr or p.stdout.splitlines()!=expected:
+                      raise SystemExit('invalid proof receipt '+name+' '+p.stderr)
+                  print('STOP_RANK_MODE_PASS',name,'optimized' if flags else 'normal',count,flush=True)
+              if git(dest,'status','--porcelain','--untracked-files=all'):
+                  raise SystemExit('dirty source '+name)
+              print('STOP_RANK_BACKEND_PASS',name,git(dest,'log','-1','--format=%H %T'),count,flush=True)
+          print('STOP_RANK_EIGHT_BACKEND_PASS 160 BASELINE_UNSAT 112 BASELINE_SAT 168 MUTANTS')
+          PY
