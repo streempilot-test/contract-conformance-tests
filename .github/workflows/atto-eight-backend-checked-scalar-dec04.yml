@@ -1,0 +1,60 @@
+name: Eight backend checked scalar and ticket map reference
+on:
+  push:
+    branches: ['ci/atto-eight-backend-checked-scalar-dec04']
+permissions: {}
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Execute pinned public reference models and check identities
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 --version
+          node --version
+          mkdir -p "$RUNNER_TEMP/git-home"
+          export HOME="$RUNNER_TEMP/git-home" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
+          cd "$RUNNER_TEMP"
+          python3 - <<'PY'
+          import json, pathlib, subprocess
+          entries = [["forge","0bfce9bb2a62fa488af74f1035ec577f5bada9e9"],["llvm","a01d6e0ed6d62d5e64022b0c62aea32472a492da"],["rs","d46903e859ed07cfcf53a81fe79c3a6917b89c6a"],["net","21980f6bd137235362dbd3c47df26c84203bf0e9"],["cranelift","decaca2b5c4c18d3d2b3e1466d085eaaf6cf81d8"],["java","c999445e109f37bcb8b9f02250e540f1099ae9bd"],["js","ffb53b85e4383a85d3df6a1d3445e4a2c750aabb"],["wasm","0eb4055558150be9711b0dd813b04d4bb23b4e32"]]
+          hashes = {
+              'formal/CheckedScalarChunkEquivalence.smt2':'3fc70380e0af731ff6af4a82098198272f06546a',
+              'formal/CheckedScalarHelperEquivalence.smt2':'7ad38e360181515f2fa6070248f00af2c4444ae7',
+              'formal/CheckedScalarStackProbeReference.mjs':'cb900be6704471c61a5534983bdb25f192981da2',
+              '.github/workflows/shared-checked-scalar-reference.yml':'daf5a455065e10c0a7b5447c886fb659bfaeeecd',
+              'verification/formal/revocation-ticket-map-v5.smt2':'3e84465761fe5632a715e9c64ad7a2ddd2d74806',
+              '.github/workflows/revocation-ticket-map-v5.yml':'2bb965d84819cb195d8ee977e636801dc24e5e57',
+          }
+          def run(args, cwd):
+              return subprocess.check_output(args,cwd=cwd,text=True).strip()
+          def solve(dest, file, expected):
+              p=subprocess.run(['z3','-smt2',file],cwd=dest,text=True,capture_output=True,timeout=60,check=True)
+              if p.stderr or p.stdout.splitlines()!=expected:
+                  raise SystemExit('wrong solver transcript '+str(dest)+' '+file+' '+p.stdout+' '+p.stderr)
+          for name,sha in entries:
+              dest=pathlib.Path(name)
+              dest.mkdir()
+              run(['git','init','-q'],dest)
+              run(['git','-c','credential.helper=','-c','http.extraheader=','fetch','--depth=1','--no-tags','https://github.com/atto-lang/atto-source.'+name+'.git',sha],dest)
+              run(['git','checkout','--detach','FETCH_HEAD'],dest)
+              if run(['git','rev-parse','HEAD'],dest)!=sha:
+                  raise SystemExit('wrong source '+name)
+              for file,blob in hashes.items():
+                  if run(['git','hash-object',file],dest)!=blob:
+                      raise SystemExit('wrong blob '+name+' '+file)
+              p=subprocess.run(['node','formal/CheckedScalarStackProbeReference.mjs'],cwd=dest,text=True,capture_output=True,timeout=60,check=True)
+              v=json.loads(p.stdout)
+              if p.stderr or v.get('schema')!='checked-scalar-stack-probes-v1' or len(v['cases'])!=182 or sum(c['status']==70 for c in v['cases'])!=54 or v['mutants']!=[3,51,54]:
+                  raise SystemExit('reference mismatch '+name)
+              solve(dest,'formal/CheckedScalarChunkEquivalence.smt2',['unsat']*4+['sat']*3)
+              solve(dest,'formal/CheckedScalarHelperEquivalence.smt2',['unsat']*7+['sat']*5)
+              solve(dest,'verification/formal/revocation-ticket-map-v5.smt2',['unsat']*15+['sat']*6+['unsat']*5+['sat']*3)
+              if run(['git','status','--porcelain','--untracked-files=all'],dest):
+                  raise SystemExit('dirty source '+name)
+              print('BACKEND_REFERENCE_PASS',name,run(['git','log','-1','--format=%H %T'],dest),'scalar=182 traps=54 solver=31 UNSAT 17 SAT',flush=True)
+          print('EIGHT_BACKEND_REFERENCE_PASS scalar_vectors=1456 traps=432 solver=248 UNSAT 136 SAT')
+          PY
