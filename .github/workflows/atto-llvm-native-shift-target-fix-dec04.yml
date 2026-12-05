@@ -1,0 +1,32 @@
+name: LLVM native checked shift target correction
+on:
+  push:
+    branches: ['ci/atto-llvm-native-shift-target-fix-dec04']
+permissions: {}
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Build pinned public LLVM compiler and run actual guests
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/source" "$RUNNER_TEMP/git-home"
+          export HOME="$RUNNER_TEMP/git-home" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
+          cd "$RUNNER_TEMP/source"
+          git init -q
+          git -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.llvm.git 7a1a16dca850f0598f7055ec1fd9dd0d6cf9e42d
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 7a1a16dca850f0598f7055ec1fd9dd0d6cf9e42d
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object CMakeLists.txt)" = a418c163ad7cef671b41f3c89608fa7caf50c737
+          test "$(git hash-object tests/native_odb1_bitshift_source_execution.sh)" = 9963affcd3273293a9123184fc7d939ca86fd290
+          if ! command -v llvm-config; then sudo apt-get update && sudo apt-get install -y llvm-dev clang binutils; fi
+          cmake -S . -B build -DBUILD_TESTING=OFF -DLLVM_DIR="$(llvm-config --cmakedir)" -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target oreslang-llvmc --parallel 2
+          export ORESLANG_LLVMC="$PWD/build/oreslang-llvmc"
+          test -x "$ORESLANG_LLVMC"
+          bash tests/native_odb1_bitshift_source_execution.sh | tee "$RUNNER_TEMP/native-shift.log"
+          grep -Fx 'NATIVE_ODB1_SHIFT_SOURCE_EXECUTION_PASS positive=16 compile_rejections=4 runtime_traps=5; NOT FULL DB CODEC PARITY' "$RUNNER_TEMP/native-shift.log"
+          git diff --exit-code HEAD --
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
