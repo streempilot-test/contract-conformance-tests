@@ -1,0 +1,64 @@
+name: Forge checked atomic i64 exact-head qualification
+on:
+  push:
+    branches: [ci/forge-checked-atomic-i64-872-20261205]
+permissions: {}
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        cxx: [g++, clang++]
+        opt: ['0','2']
+    steps:
+      - name: Fetch exact public Forge source and verify blobs
+        env:
+          SOURCE_SHA: 86f7b2275f6055bf6f8ac53f1b95ed46d48affac
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          dir="$RUNNER_TEMP/forge"
+          mkdir -p "$dir"; git -C "$dir" init -q
+          git -C "$dir" -c credential.helper= fetch --quiet --depth=1 https://github.com/atto-lang/atto-source.forge.git "$SOURCE_SHA"
+          git -C "$dir" checkout --quiet --detach FETCH_HEAD
+          test "$(git -C "$dir" rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git -C "$dir" rev-parse HEAD:include/atto/checked_i64.hpp)" = 856e554994591f73ee4d74d10385c1e39d9d42f8
+          test "$(git -C "$dir" rev-parse HEAD:include/atto/checked_atomic_i64_v1.hpp)" = 43347bf36f7a9e8577dc880a21698da7797387ab
+          test "$(git -C "$dir" rev-parse HEAD:tests/checked_atomic_i64_v1_test.cpp)" = 53f0134bd3c00969ddb493f64676f7e1fba8502b
+          test "$(git -C "$dir" rev-parse HEAD:.github/workflows/checked-atomic-i64-forge-v1.yml)" = 33cf0d305161f268bfc2a36d3c8f0c1b6eaf67cb
+          git -C "$dir" fsck --strict
+          test -z "$(git -C "$dir" status --porcelain --untracked-files=all)"
+          git -C "$dir" log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+      - name: GCC and Clang sanitizer execution
+        env:
+          CXX: ${{ matrix.cxx }}
+          OPT: ${{ matrix.opt }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/forge"
+          "$CXX" -std=c++20 -O"$OPT" -Wall -Wextra -Werror -pedantic -pthread -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -no-pie -Iinclude tests/checked_atomic_i64_v1_test.cpp -o "$RUNNER_TEMP/atomic-test"
+          timeout 60s env ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/atomic-test"
+          echo "CHECKED_ATOMIC_I64_PASS $CXX O$OPT ASAN_UBSAN"
+  tsan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact public Forge source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          dir="$RUNNER_TEMP/forge"; mkdir -p "$dir"; git -C "$dir" init -q
+          git -C "$dir" -c credential.helper= fetch --quiet --depth=1 https://github.com/atto-lang/atto-source.forge.git 86f7b2275f6055bf6f8ac53f1b95ed46d48affac
+          git -C "$dir" checkout --quiet --detach FETCH_HEAD
+          test "$(git -C "$dir" rev-parse HEAD)" = 86f7b2275f6055bf6f8ac53f1b95ed46d48affac
+          test "$(git -C "$dir" rev-parse HEAD:tests/checked_atomic_i64_v1_test.cpp)" = 53f0134bd3c00969ddb493f64676f7e1fba8502b
+          git -C "$dir" fsck --strict
+      - name: ThreadSanitizer concurrent overflow races
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/forge"
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -pedantic -pthread -fsanitize=thread -fno-omit-frame-pointer -fno-pie -no-pie -Iinclude tests/checked_atomic_i64_v1_test.cpp -o "$RUNNER_TEMP/atomic-tsan"
+          timeout 60s env TSAN_OPTIONS=halt_on_error=1:history_size=7 "$RUNNER_TEMP/atomic-tsan"
+          echo CHECKED_ATOMIC_I64_TSAN_PASS
