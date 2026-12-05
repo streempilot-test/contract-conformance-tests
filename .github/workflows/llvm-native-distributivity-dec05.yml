@@ -1,0 +1,31 @@
+name: LLVM real checked distributivity candidate
+on:
+  push:
+    branches: ['ci/llvm-native-distributivity-dec05']
+permissions: {}
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Build pinned public compiler and execute actual O0/O2 guests
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/source" "$RUNNER_TEMP/git-home"
+          export HOME="$RUNNER_TEMP/git-home" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 PYTHONDONTWRITEBYTECODE=1
+          cd "$RUNNER_TEMP/source"
+          git init -q
+          git -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.llvm.git 65b11d21e4a510405aa49bdf8df87be91559cb79
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 65b11d21e4a510405aa49bdf8df87be91559cb79
+          test "$(git hash-object CMakeLists.txt)" = a418c163ad7cef671b41f3c89608fa7caf50c737
+          test "$(git hash-object tests/native_checked_distributivity.py)" = 04dd750dd0e63eee016669f367d0722143a8fd2a
+          test "$(git hash-object .github/workflows/native-checked-distributivity.yml)" = 16738cef611d5d8ec60f73ebb2bdf603d72fdb62
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          if ! command -v llvm-config; then sudo apt-get update && sudo apt-get install -y llvm-dev clang binutils; fi
+          cmake -S . -B "$RUNNER_TEMP/build" -DBUILD_TESTING=OFF -DLLVM_DIR="$(llvm-config --cmakedir)" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc --parallel 2
+          python3 -I tests/native_checked_distributivity.py --compiler "$RUNNER_TEMP/build/oreslang-llvmc" | tee "$RUNNER_TEMP/native.log"
+          grep -Fx 'LLVM_NATIVE_DISTRIBUTIVITY_PASS triples=36 returned=72 trapped=72 executions=144 O0/O2' "$RUNNER_TEMP/native.log"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
