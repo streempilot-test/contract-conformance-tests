@@ -1,0 +1,50 @@
+name: JS formal verifier Rust-toolchain exact-head
+on:
+  pull_request:
+    paths: ['.github/workflows/js-rust-formal-toolchain-full-head.yml']
+permissions: {}
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Fetch exact public source and verify all formal artifacts
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3 python3
+          git init -q "$RUNNER_TEMP/js-src"
+          cd "$RUNNER_TEMP/js-src"
+          git -c credential.helper= fetch --quiet --depth=1 https://github.com/atto-lang/atto-source.js.git 160232336625a6e0cb972f93a3acbf48cbb93e25
+          git checkout --quiet --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 160232336625a6e0cb972f93a3acbf48cbb93e25
+          test "$(git hash-object formal/DomainIdentityCas.smt2)" = 792f23a928c862966d2c87be3f6c85f0a4532954
+          test "$(git hash-object formal/MultiPoolArbitrarySet.smt2)" = ba3f00b6da2c32a07af89ec0ffe446e5dd4afd78
+          test "$(git hash-object formal/CarrierStopExactLength.smt2)" = 02084952b8f2c4ab2fb78623ccaa054f929b5147
+          test "$(git hash-object formal/CarrierStopQuiescenceRank.smt2)" = 780a90fbeaf71d6d138df4c206ff361797d2989d
+          test "$(git hash-object formal/verify_domain_identity_cas.rs)" = fbfb594752b3ee8bda4514887f94245944436dfc
+          test "$(git hash-object formal/verify_multi_pool_arbitrary_set.rs)" = 1134842af5c7edf5a1cfcd76e93d8f1868f35244
+          test "$(git hash-object verification/carrier_stop_exact_length_mutations.rs)" = 112c7888204f688576d755582279880c5cb46946
+          test "$(git hash-object verification/carrier_stop_rank_mutations.py)" = f631462c662ded1716e38664f7fa80cbb80d7ab5
+          test "$(git hash-object verification/bounded_stop.py)" = e295d419bd3f5064af0afca9f3f5d09fbf07d2ce
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          rustc --version
+          z3 --version
+          rustc --edition=2021 -D warnings formal/verify_domain_identity_cas.rs -o "$RUNNER_TEMP/cas"
+          timeout 60s "$RUNNER_TEMP/cas"
+          rustc --edition=2021 -D warnings formal/verify_multi_pool_arbitrary_set.rs -o "$RUNNER_TEMP/pools"
+          timeout 90s "$RUNNER_TEMP/pools"
+          rustc --edition=2021 -D warnings verification/carrier_stop_exact_length_mutations.rs -o "$RUNNER_TEMP/stop-length"
+          timeout 90s "$RUNNER_TEMP/stop-length"
+          timeout 60s z3 -smt2 formal/CarrierStopQuiescenceRank.smt2 > "$RUNNER_TEMP/rank.out" 2> "$RUNNER_TEMP/rank.err"
+          test ! -s "$RUNNER_TEMP/rank.err"
+          { for i in {1..10}; do echo unsat; done; for i in {1..7}; do echo sat; done; } | diff - "$RUNNER_TEMP/rank.out"
+          python3 -I verification/carrier_stop_rank_mutations.py
+          python3 -I -O verification/carrier_stop_rank_mutations.py
+          python3 -I verification/bounded_stop.py
+          python3 -I -O verification/bounded_stop.py
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+          echo 'JS_FORMAL_RUST_TOOLCHAIN_PASS 3_RUST_VERIFIERS 2_RANK_CONFIGS 2_BOUNDED_CONFIGS'
