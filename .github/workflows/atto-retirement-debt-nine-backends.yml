@@ -33,8 +33,8 @@ jobs:
             git -C "$dir" -c credential.helper= fetch --quiet --depth=1 "https://github.com/atto-lang/atto-source.$backend.git" "$sha"
             git -C "$dir" checkout --quiet --detach FETCH_HEAD
             test "$(git -C "$dir" rev-parse HEAD)" = "$sha"
-            test "$(git -C "$dir" hash-object "$dir/formal/RetirementDebtRecords.smt2")" = 8210104d59b72fea441f4824ff5de38154ed4028
-            test "$(git -C "$dir" hash-object "$dir/.github/workflows/retirement-debt-records-reference.yml")" = cd5b0c0b997c1f5653034e1170173d7979f6f9a5
+            test "$(git -C "$dir" rev-parse "HEAD:formal/RetirementDebtRecords.smt2")" = 8210104d59b72fea441f4824ff5de38154ed4028
+            test "$(git -C "$dir" rev-parse "HEAD:.github/workflows/retirement-debt-records-reference.yml")" = cd5b0c0b997c1f5653034e1170173d7979f6f9a5
             git -C "$dir" fsck --strict
             test -z "$(git -C "$dir" status --porcelain --untracked-files=all)"
             git -C "$dir" log -1 --format="SOURCE_HEAD_TREE %H %T"
