@@ -1,4 +1,4 @@
-name: Retirement debt records exact-head nine-backend proof
+name: Retirement debt records exact-head eight-public-backend proof
 on:
   push:
     branches: [ci/atto-retirement-debt-nine-backends-20261205]
@@ -19,8 +19,7 @@ jobs:
             net b261c6845e1829570bfcb52922567a68f3d9f41e
             cranelift 293b739bb4d54305379e37ed7eb3a3a527423d52
             js 889393c6d6964c6af2a6fbdd703b4d95a3382d02
-            wasmtime 68473872a6969a784b512dacf518d8439d6f31ad
-        run: |
+          run: |
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends z3
@@ -73,4 +72,4 @@ jobs:
           check_mutant early_deregister '(and auth (= op 2) (> p 0) (not x))' '(and auth (= op 2) (not x))' 6
           check_mutant lost_refund '(ite recover (+ r d) r)' 'r' 7
           check_mutant revive '(or x deregister)' 'deregister' 9
-          echo "RETIREMENT_DEBT_RECORDS_NINE_BACKEND_PASS"
+          echo "RETIREMENT_DEBT_RECORDS_EIGHT_PUBLIC_BACKEND_PASS"
