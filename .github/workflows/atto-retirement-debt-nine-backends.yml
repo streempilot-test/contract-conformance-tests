@@ -1,0 +1,76 @@
+name: Retirement debt records exact-head nine-backend proof
+on:
+  push:
+    branches: [ci/atto-retirement-debt-nine-backends-20261205]
+permissions: {}
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Verify exact public backend source heads and shared blobs
+        env:
+          SOURCE_SPECS: |
+            java 35a6dfe810a8cce053e7cf63efd5a138d26984c8
+            rs ba32ca3a359afd605fe8be6e942ad8f3466ea847
+            llvm 114b759f8ffb828836bf2ff0b55e531fd4feff57
+            forge 21987aed255ba165a61d0d1272fb6d1e3d31c775
+            wasm 692e9ee35b76b70e52353498f4909f120e24a075
+            net b261c6845e1829570bfcb52922567a68f3d9f41e
+            cranelift 293b739bb4d54305379e37ed7eb3a3a527423d52
+            js 889393c6d6964c6af2a6fbdd703b4d95a3382d02
+            wasmtime 68473872a6969a784b512dacf518d8439d6f31ad
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          while read -r backend sha; do
+            [ -n "$backend" ] || continue
+            dir="$RUNNER_TEMP/$backend"
+            mkdir -p "$dir"
+            git -C "$dir" init -q
+            git -C "$dir" -c credential.helper= fetch --quiet --depth=1 "https://github.com/atto-lang/atto-source.$backend.git" "$sha"
+            git -C "$dir" checkout --quiet --detach FETCH_HEAD
+            test "$(git -C "$dir" rev-parse HEAD)" = "$sha"
+            test "$(git -C "$dir" hash-object formal/RetirementDebtRecords.smt2)" = 8210104d59b72fea441f4824ff5de38154ed4028
+            test "$(git -C "$dir" hash-object .github/workflows/retirement-debt-records-reference.yml)" = cd5b0c0b997c1f5653034e1170173d7979f6f9a5
+            git -C "$dir" fsck --strict
+            test -z "$(git -C "$dir" status --porcelain --untracked-files=all)"
+            git -C "$dir" log -1 --format="SOURCE_HEAD_TREE %H %T"
+            echo "RETIREMENT_RECORDS_SOURCE_VERIFIED $backend $sha"
+          done <<EOF
+          $SOURCE_SPECS
+          EOF
+      - name: Execute Z3 proof and eight deliberate mutation counterexamples
+        run: |
+          set -euo pipefail
+          cp "$RUNNER_TEMP/java/formal/RetirementDebtRecords.smt2" "$RUNNER_TEMP/RetirementDebtRecords.smt2"
+          model="$RUNNER_TEMP/RetirementDebtRecords.smt2"
+          timeout 60s z3 "$model" > "$RUNNER_TEMP/records.log" 2> "$RUNNER_TEMP/records.stderr"
+          test ! -s "$RUNNER_TEMP/records.stderr"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat | diff - "$RUNNER_TEMP/records.log"
+          check_mutant() {
+            local name="$1" from="$2" to="$3" query="$4"
+            node --input-type=commonjs - "$model" "$RUNNER_TEMP/$name.smt2" "$from" "$to" <<'JS'
+          const fs = require('node:fs');
+          const [original, output, old, replacement] = process.argv.slice(2);
+          const text = fs.readFileSync(original, 'utf8');
+          if (text.split(old).length !== 2) throw new Error('mutation target must occur exactly once');
+          fs.writeFileSync(output, text.replace(old, () => replacement));
+          JS
+            timeout 60s z3 "$RUNNER_TEMP/$name.smt2" > "$RUNNER_TEMP/$name.log" 2> "$RUNNER_TEMP/$name.stderr"
+            test ! -s "$RUNNER_TEMP/$name.stderr"
+            awk '$0 !~ /^(sat|unsat)$/ {bad=1} END {exit (bad || NR != 15)}' "$RUNNER_TEMP/$name.log"
+            test "$(sed -n "${query}p" "$RUNNER_TEMP/$name.log")" = sat
+            echo "RETIREMENT_RECORDS_MUTANT_DETECTED $name"
+          }
+          check_mutant cross_record '(store debts k (ite recover 0 d))' '(store debts j (ite recover 0 d))' 2
+          check_mutant wrong_generation '(= generation (select generations k))' 'true' 3
+          check_mutant wrong_owner '(= owner (select owners k))' 'true' 3
+          check_mutant fault_commits '(and auth (= op 3) (= p 1) (not fault))' '(and auth (= op 3) (= p 1))' 4
+          check_mutant early_handoff '(and auth (= op 1) (= p 0) (= n 0))' '(and auth (= op 1) (= p 0))' 5
+          check_mutant early_deregister '(and auth (= op 2) (> p 0) (not x))' '(and auth (= op 2) (not x))' 6
+          check_mutant lost_refund '(ite recover (+ r d) r)' 'r' 7
+          check_mutant revive '(or x deregister)' 'deregister' 9
+          echo "RETIREMENT_DEBT_RECORDS_NINE_BACKEND_PASS"
