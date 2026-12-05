@@ -1,0 +1,88 @@
+name: Eight backend reassociation and actual Forge native calls
+on:
+  push:
+    branches: ['ci/atto-reassociation-and-forge-native-dec04']
+permissions: {}
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Validate eight exact public trees and run symbolic and native references
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 --version
+          mkdir -p "$RUNNER_TEMP/git-home"
+          export HOME="$RUNNER_TEMP/git-home" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
+          cd "$RUNNER_TEMP"
+          python3 - <<'PY'
+          import pathlib, subprocess
+          repos = [["forge","5caaeb8a38074588e6d5c5c78cec04f0c92b9ff1"],["llvm","8fc23cdb38c18623ca318412822304cd531b9eed"],["rs","db438e9953a1bd1f5c905b7927dc626ba83aebeb"],["net","4ffe46f0b905b4011640539cc38a6a592c7533d8"],["cranelift","b0b60aa66058130490df8da3a8654ae452f3b1a3"],["java","baa9a0308cc2b30e2ad7f9cadf95f27fdd81b554"],["js","b8dda22f32547c3e0f4f23ef915a1e6789f818aa"],["wasm","e82184acaa6de0f102b26e1751d4b4104a79b794"]]
+          files = [('formal/CheckedI64Reassociation.smt2','a3b5c583d47e310bd77019fa1f39abc7a61c405e'),('verification/checked_i64_reassociation_reference.cpp','42a87b6fc30f756abef7f30e6cb1cecf4e8fef71'),('.github/workflows/checked-i64-reassociation.yml','c4e6d1824e887154d1953b8b0e50ae11cf65014a')]
+          def git(dest,*args):
+              return subprocess.check_output(['git',*args],cwd=dest,text=True).strip()
+          for name,sha in repos:
+              dest=pathlib.Path(name)
+              dest.mkdir()
+              git(dest,'init','-q')
+              git(dest,'-c','credential.helper=','-c','http.extraheader=','fetch','--depth=1','--no-tags','https://github.com/atto-lang/atto-source.'+name+'.git',sha)
+              git(dest,'checkout','--detach','FETCH_HEAD')
+              if git(dest,'rev-parse','HEAD')!=sha:
+                  raise SystemExit('wrong source head '+name)
+              for file,blob in files:
+                  if git(dest,'hash-object',file)!=blob:
+                      raise SystemExit('wrong blob '+name+' '+file)
+              p=subprocess.run(['z3','-smt2',files[0][0]],cwd=dest,capture_output=True,text=True,timeout=60,check=True)
+              if p.stderr or p.stdout.splitlines()!=['unsat']*4+['sat']*6:
+                  raise SystemExit('wrong transcript '+name+' '+p.stderr)
+              if git(dest,'status','--porcelain','--untracked-files=all'):
+                  raise SystemExit('dirty source '+name)
+              print('REASSOCIATION_BACKEND_PASS',name,git(dest,'log','-1','--format=%H %T'),flush=True)
+          print('REASSOCIATION_EIGHT_BACKEND_PASS 32 UNSAT 48 SAT')
+          PY
+          cd forge
+          for cxx in g++ clang++; do
+            for mode in optimized sanitized; do
+              flags=(-O2 -DNDEBUG)
+              if [[ "$mode" == sanitized ]]; then
+                flags=(-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-pie -no-pie)
+              fi
+              "$cxx" -std=c++20 -Wall -Wextra -Werror "${flags[@]}" verification/checked_i64_reassociation_reference.cpp -o "$RUNNER_TEMP/reassociation"
+              ASAN_OPTIONS=detect_leaks=1 timeout 120s "$RUNNER_TEMP/reassociation" | tee "$RUNNER_TEMP/ref.log"
+              printf '%s\n' 'REASSOCIATION_REFERENCE_PASS i8 cases=16777216 erase=1398016 introduce=1398016 final_only=1398016 ordinal=2796288' 'REASSOCIATION_REFERENCE_PASS i64 cases=103375 erase=8698 introduce=8676 final_only=8698 ordinal=17052' | diff - "$RUNNER_TEMP/ref.log"
+              echo "NATIVE_REFERENCE_LANE_PASS $cxx $mode"
+            done
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+  forge-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Build actual Forge and run native call regression fixtures
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/source" "$RUNNER_TEMP/git-home"
+          export HOME="$RUNNER_TEMP/git-home" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
+          cd "$RUNNER_TEMP/source"
+          git init -q
+          git -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.forge.git 5caaeb8a38074588e6d5c5c78cec04f0c92b9ff1
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 5caaeb8a38074588e6d5c5c78cec04f0c92b9ff1
+          test "$(git hash-object CMakeLists.txt)" = 2bc42614040b7590af694c7ad13ee6891b6b2bd8
+          test "$(git hash-object verification/native_call_executable.py)" = 33379b9e7dbbbbac58cf9b3aeb39b315f6b5dda1
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          cmake -S . -B "$RUNNER_TEMP/build" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/build" --target oresforge --parallel 2
+          test -x "$RUNNER_TEMP/build/oresforge"
+          python3 verification/native_call_executable.py --compiler "$RUNNER_TEMP/build/oresforge" | tee "$RUNNER_TEMP/forge-native.log"
+          python3 - "$RUNNER_TEMP/forge-native.log" <<'PY'
+          import json, pathlib, sys
+          r=json.loads(pathlib.Path(sys.argv[1]).read_text().splitlines()[-1])
+          if r['kind']!='forge-real-native-function-call-execution' or r['positives']<1 or r['negative_controls']<1 or not r['native_interfunction_calls']:
+              raise SystemExit('invalid actual execution receipt')
+          print('FORGE_NATIVE_REGRESSION_PASS',r['positives'],r['negative_controls'])
+          PY
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
