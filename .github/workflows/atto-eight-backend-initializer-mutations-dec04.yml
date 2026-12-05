@@ -1,0 +1,48 @@
+name: Eight backend exact checked initializer mutations
+on:
+  push:
+    branches: ['ci/atto-eight-backend-initializer-mutations-dec04']
+permissions: {}
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Execute pinned public references in both Python modes
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 --version
+          mkdir -p "$RUNNER_TEMP/git-home"
+          export HOME="$RUNNER_TEMP/git-home" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
+          cd "$RUNNER_TEMP"
+          python3 - <<'PY'
+          import pathlib, subprocess
+          repos = [["forge","2590931d210bede1498ad50b94d04f74cf126f46"],["llvm","ed85748cd70e01ccbd3f3291e786858b42cd23f7"],["rs","b4f7060c369eb585df1773478828c2e852d824b0"],["net","75a8c8637a86c0d3614832397ebd1a39364db7a4"],["cranelift","05b1f761a42569c1ebcc53e1dad8c13f00ad26e4"],["java","28c95c0edc51062c851e037670c3fe6b8a1b5b21"],["js","b368fb35092f38413823f7aece3c8041cf91b6d6"],["wasm","215c703130f5cfa5615aec828931beb7d978e434"]]
+          files = [('formal/CheckedScalarInitializerSequence.smt2','14b918682b35846d0236dd311521507badd2051d'),('verification/checked_scalar_initializer_mutations.py','c6f51aefbdfaa08d8b036ebfc74b43e1fb94e44d'),('.github/workflows/checked-scalar-initializer-sequence.yml','a553ddbfbbcee7c4328eb4518caee29c2f8d2f73')]
+          expected = ['CHECKED_SCALAR_MUTANT_DETECTED skip-trap 3','CHECKED_SCALAR_MUTANT_DETECTED commit-overflow 8','CHECKED_SCALAR_MUTANT_DETECTED wrong-destination 4','CHECKED_SCALAR_MUTANT_DETECTED replace-prior-trap 7','CHECKED_SCALAR_MUTANT_DETECTED wrong-right-operand 4','CHECKED_SCALAR_MUTANT_DETECTED no-wrap-correction 1','CHECKED_SCALAR_SEQUENCE_MUTATION_PASS 8 UNSAT 8 SAT 6 MUTANTS']
+          def git(dest,*args):
+              return subprocess.check_output(['git',*args],cwd=dest,text=True).strip()
+          for name,sha in repos:
+              dest=pathlib.Path(name)
+              dest.mkdir()
+              git(dest,'init','-q')
+              git(dest,'-c','credential.helper=','-c','http.extraheader=','fetch','--depth=1','--no-tags','https://github.com/atto-lang/atto-source.'+name+'.git',sha)
+              git(dest,'checkout','--detach','FETCH_HEAD')
+              if git(dest,'rev-parse','HEAD')!=sha:
+                  raise SystemExit('wrong source head '+name)
+              for file,blob in files:
+                  if git(dest,'hash-object',file)!=blob:
+                      raise SystemExit('wrong blob '+name+' '+file)
+              for flags in ([],['-O']):
+                  p=subprocess.run(['python3',*flags,files[1][0]],cwd=dest,capture_output=True,text=True,timeout=180,check=True)
+                  print(p.stdout,end='')
+                  if p.stderr or p.stdout.splitlines()!=expected:
+                      raise SystemExit('invalid proof receipt '+name+' '+p.stderr)
+                  print('INITIALIZER_MODE_PASS',name,'optimized' if flags else 'normal',flush=True)
+              if git(dest,'status','--porcelain','--untracked-files=all'):
+                  raise SystemExit('dirty source '+name)
+              print('INITIALIZER_BACKEND_PASS',name,git(dest,'log','-1','--format=%H %T'),flush=True)
+          print('INITIALIZER_EIGHT_BACKEND_PASS 128 BASELINE_UNSAT 128 BASELINE_SAT 96 MUTANTS')
+          PY
