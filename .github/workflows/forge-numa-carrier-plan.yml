@@ -1,0 +1,38 @@
+name: Forge NUMA carrier planner exact-main host qualification
+on:
+  push:
+    branches: [ci/forge-numa-carrier-plan-current-main-20261205]
+permissions: {}
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        cxx: [g++, clang++]
+        opt: ['0','2']
+    steps:
+      - name: Fetch and verify exact current Forge main
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          dir="$RUNNER_TEMP/forge"; mkdir -p "$dir"; git -C "$dir" init -q
+          git -C "$dir" -c credential.helper= fetch --quiet --depth=1 https://github.com/atto-lang/atto-source.forge.git 814af07dce49942667dbcbc1b7455c6d08933832
+          git -C "$dir" checkout --quiet --detach FETCH_HEAD
+          test "$(git -C "$dir" rev-parse HEAD)" = 814af07dce49942667dbcbc1b7455c6d08933832
+          test "$(git -C "$dir" rev-parse HEAD:runtime/CarrierTopologyPlan.hpp)" = 48b58c1468ee34d5b4cf19e0c0fbada5a1bdc46a
+          test "$(git -C "$dir" rev-parse HEAD:verification/carrier_topology_plan_test.cpp)" = 5ef42ba30e056386dc77a843618f254566f6edd8
+          git -C "$dir" fsck --strict
+          test -z "$(git -C "$dir" status --porcelain --untracked-files=all)"
+          git -C "$dir" log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+      - name: Compile and execute exact planner cases
+        env:
+          CXX: ${{ matrix.cxx }}
+          OPT: ${{ matrix.opt }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/forge"
+          "$CXX" -std=c++17 -O"$OPT" -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -I . verification/carrier_topology_plan_test.cpp -o "$RUNNER_TEMP/numa-test"
+          timeout 60s env ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/numa-test"
+          echo "NUMA_CARRIER_PASS $CXX O$OPT ASAN_UBSAN"
