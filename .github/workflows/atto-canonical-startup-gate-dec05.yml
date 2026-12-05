@@ -1,0 +1,49 @@
+name: Eight backend canonical startup rollback gate
+on:
+  push:
+    branches: ['ci/atto-canonical-startup-gate-dec05']
+permissions: {}
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Qualify exact public revisions in both Python modes
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          mkdir -p "$RUNNER_TEMP/git-home"
+          export HOME="$RUNNER_TEMP/git-home" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 PYTHONDONTWRITEBYTECODE=1
+          cd "$RUNNER_TEMP"
+          python3 - <<'PY'
+          import pathlib, subprocess
+          repos = [["forge","209fd2af97dfbedda34cb32589668d04ca0d52fb"],["llvm","5019d459c897f0783d5bb40264e200f8a3008f9c"],["rs","d9e5a1d9eef0a228783123dd3224c972e22c1392"],["net","c04681a893a560dfb8898bfa4ad6bedd6027cba0"],["cranelift","3d1c2ddab5ffa0fe150e817bad8008908a2d663f"],["java","93d2b59d6606a6038599f8f70b1231f9e08573de"],["js","a5300ac606f76e151585fddbabbdfdf34231a98a"],["wasm","06f3b527ebc052683e7872f41754d112d6971d58"]]
+          files = [('formal/CarrierStartupRollbackInduction.smt2','b4df6c743ec40af2c4eb038db8aef5c854adec4f'),('verification/carrier_startup_rollback_mutations.py','b815659c393d08fb87324147fb544e889f5d66a0'),('.github/workflows/carrier-startup-rollback-induction.yml','0695b2b48665bb675568d138bf638d0023438fb3')]
+          expected = ['STARTUP_ROLLBACK_MUTANT_DETECTED '+name+' queries='+queries for name,queries in [('reserve_without_physical','[2]'),('launch_keeps_reservation','[2]'),('exit_keeps_latch','[2]'),('rollback_keeps_physical','[2, 7]'),('rollback_keeps_latch','[2, 7]'),('publish_before_ready','[2]'),('admit_after_stop','[4]'),('admit_before_ready','[3]'),('publish_with_unattempted','[2]'),('publish_with_reserved','[2]')]]
+          expected += ['STARTUP_ROLLBACK_MUTATION_PASS 10 MUTANTS 12 TARGETED QUERIES 16 BASELINE ABSTRACT_ONLY']
+          def git(dest,*args):
+              return subprocess.check_output(['git',*args],cwd=dest,text=True).strip()
+          for name,sha in repos:
+              dest=pathlib.Path(name)
+              dest.mkdir()
+              git(dest,'init','-q')
+              git(dest,'-c','credential.helper=','-c','http.extraheader=','fetch','--depth=1','--no-tags','https://github.com/atto-lang/atto-source.'+name+'.git',sha)
+              git(dest,'checkout','--detach','FETCH_HEAD')
+              if git(dest,'rev-parse','HEAD')!=sha:
+                  raise SystemExit('wrong source head '+name)
+              for file,blob in files:
+                  if git(dest,'hash-object',file)!=blob:
+                      raise SystemExit('wrong blob '+name+' '+file)
+              for flags in ([],['-O']):
+                  p=subprocess.run(['python3',*flags,files[1][0]],cwd=dest,capture_output=True,text=True,timeout=180,check=True)
+                  print(p.stdout,end='')
+                  if p.stderr or p.stdout.splitlines()!=expected:
+                      raise SystemExit('invalid proof receipt '+name+' '+p.stderr)
+                  print('CANONICAL_STARTUP_MODE_PASS',name,'optimized' if flags else 'normal',flush=True)
+              if git(dest,'status','--porcelain','--untracked-files=all'):
+                  raise SystemExit('dirty source '+name)
+              print('CANONICAL_STARTUP_BACKEND_PASS',name,git(dest,'log','-1','--format=%H %T'),flush=True)
+          print('CANONICAL_STARTUP_EIGHT_BACKEND_PASS 128 BASELINE_UNSAT 128 BASELINE_SAT 160 MUTANTS 192 TARGETED_QUERIES')
+          PY
