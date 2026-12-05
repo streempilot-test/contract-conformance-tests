@@ -1,7 +1,7 @@
 name: Forge concrete monotonic domain CAS refinement
 on:
   push:
-    branches: [ci/forge-domain-cas-refinement-877-20261205]
+    branches: [ci/forge-domain-cas-refinement-877-v2-20261205]
 permissions: {}
 jobs:
   proof:
