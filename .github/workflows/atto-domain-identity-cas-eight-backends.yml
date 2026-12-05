@@ -22,8 +22,8 @@ jobs:
             'forge 698ec16ad90ed373d5fc9e2d3adeb17c712f694d' \
             'wasm 674b4b592b624d25ac0e57cd387fcb82070e6eab' \
             'net 1597abe5194cd15ec1c54eca1835f6dd031dd676' \
-            'cranelift 0fd7ad1532b6de92a61155aeaf99cfed6adccf2b' \
-            'js 33dc546569dd38c205670871fc041f23fdce265b'; do
+            'cranelift d701e2d7d37b50313499a81ce252861192676d29' \
+            'js 55aaf9d683f3c8243c46308ba2816ec7f8481c21'; do
             set -- $spec
             backend="$1"; sha="$2"; dir="$RUNNER_TEMP/$backend"
             git init -q "$dir"
