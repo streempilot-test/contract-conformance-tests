@@ -1,0 +1,141 @@
+name: Forge integration 880 exact-source full qualification
+on:
+  push:
+    branches: [ci/forge-integration-880-full-ci-20261205]
+permissions: {}
+jobs:
+  bootstrap:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [g++, clang++]
+    steps:
+      - name: Anonymous fetch exact Forge candidate and verify tree/blob IDs
+        env:
+          SOURCE_SHA: 5dd80dcda9b6e73a82aba7658cf40bb6f9a3b87d
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          dir="$RUNNER_TEMP/forge"; mkdir -p "$dir"; git -C "$dir" init -q
+          git -C "$dir" -c credential.helper= fetch --quiet --depth=1 https://github.com/atto-lang/atto-source.forge.git "$SOURCE_SHA"
+          git -C "$dir" checkout --quiet --detach FETCH_HEAD
+          test "$(git -C "$dir" rev-parse HEAD)" = "$SOURCE_SHA"
+          verify() { test "$(git -C "$dir" rev-parse "HEAD:$1")" = "$2"; }
+          verify .github/workflows/checked-atomic-i64-forge-v1.yml eb2f4d0c43edca50cd8f05d6443e44784ef21309
+          verify .github/workflows/continuation-fusion-cancellation-refinement.yml bf30055a6c45331d1ba6598f5cb27863860cdda1
+          verify .github/workflows/domain-identity-cas-cpp-refinement.yml cf2027a09d6fe8a4a3854cd3a6ce0924f04eb5a9
+          verify .github/workflows/forge-physical-lifecycle-trace.yml ea554a04c9d3fa8a74c0fe3d32d82021461132eb
+          verify .github/workflows/native-nested-scalar-closure.yml 4720e2a63d35f7d9bd81a57c37caaab31abc0f54
+          verify contracts/scalar/v1/run.py 09a01fc0e1fbeb63ff19d2d7c8e032eca7c1ca87
+          verify contracts/scalar/v1/selftest.py b1049c3fed3661c6a312443851ecf35451263740
+          verify formal/DomainIdentityCasCppRefinement.smt2 eb45fc94e981c0f698e6ff62af1152bc400e7f01
+          verify formal/continuation-fusion-cancellation-refinement.mjs 1674463869f6a94141b3158594ca97426070176a
+          verify formal/actor-physical-lifecycle-trace-v1.mjs 4ba3fb76490a706b7cf0064b21a6ee47380a442b
+          verify include/atto/checked_i64.hpp 856e554994591f73ee4d74d10385c1e39d9d42f8
+          verify include/atto/checked_atomic_i64_v1.hpp 43347bf36f7a9e8577dc880a21698da7797387ab
+          verify tests/checked_atomic_i64_v1_test.cpp 53f0134bd3c00969ddb493f64676f7e1fba8502b
+          verify tests/native_nested_leading_scalar.sh 25d5b098a3e4bcc1b4851691fa4f5eab82096f95
+          verify verification/monotonic_domain_v1_test.cpp a2fa122ccaef4c717f0e4fd7e96e97b3bc6c843e
+          verify verification/multi-pool-actual-refinement-v1/continuation_physical_trace.cpp 18e6ea03c401bd714409f162f3260d1babc41843
+          verify verification/tests.cpp 178139248e7f4f7b4d4335f2bce57987fe6585bb
+          verify tools/forge_scalar.cpp 9e2a5ac181e15cd84b3cc6978851d3e0060a070a
+          verify shared/oreslang/runtime/NativeSelectContinuationFence.hpp bcebf672c7c7c1bdc2a9dff5b96b51179c7f0ec5
+          verify runtime/MultiPoolScopedAllocationV1.hpp ef24c41f1b1bae1f0f8bae1050bd70ff4cd3257e
+          verify runtime/MultiPoolReservationLedgerV1.hpp 88677b213ef1f0fde8b7924d93df7208a49593d5
+          verify runtime/MonotonicDomainV1.hpp 0ea6d5edf5bd3f988ddba5a9935c881fe1a423fa
+          git -C "$dir" fsck --strict
+          test -z "$(git -C "$dir" status --porcelain --untracked-files=all)"
+          git -C "$dir" log -1 --format='EXECUTED_EXACT_HEAD_TREE %H %T'
+      - name: Configure exact source with CMake
+        env:
+          CXX: ${{ matrix.compiler }}
+        run: |
+          set -euo pipefail
+          cmake -S "$RUNNER_TEMP/forge" -B "$RUNNER_TEMP/build" -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON -DCMAKE_CXX_COMPILER="$CXX"
+      - name: Compile full source tree
+        run: cmake --build "$RUNNER_TEMP/build" --parallel 2
+      - name: Contract harness tests and semantic diagnostics
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/forge"
+          python3 -m unittest discover -s scripts -p test_option_pattern_contract.py -v
+          python3 contracts/scalar/v1/selftest.py
+          python3 contracts/scalar/v1/run.py --help
+          ./build-not-used 2>/dev/null || true
+      - name: Run complete CTest suite
+        run: ctest --test-dir "$RUNNER_TEMP/build" --output-on-failure
+      - name: Execute documented Forge source fixture
+        run: test "$("$RUNNER_TEMP/build/oresforge" run "$RUNNER_TEMP/forge/examples/hello.ores")" = "14"
+  sanitizers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Fetch exact Forge candidate
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          dir="$RUNNER_TEMP/forge"; mkdir -p "$dir"; git -C "$dir" init -q
+          git -C "$dir" -c credential.helper= fetch --quiet --depth=1 https://github.com/atto-lang/atto-source.forge.git 5dd80dcda9b6e73a82aba7658cf40bb6f9a3b87d
+          git -C "$dir" checkout --quiet --detach FETCH_HEAD
+          test "$(git -C "$dir" rev-parse HEAD)" = 5dd80dcda9b6e73a82aba7658cf40bb6f9a3b87d
+      - name: Configure and build ASan/UBSan tree
+        run: |
+          set -euo pipefail
+          cmake -S "$RUNNER_TEMP/forge" -B "$RUNNER_TEMP/build-sanitized" -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+          cmake --build "$RUNNER_TEMP/build-sanitized" --parallel 2
+      - name: Execute sanitized full regressions
+        env:
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1
+        run: ctest --test-dir "$RUNNER_TEMP/build-sanitized" --output-on-failure
+  formal-runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Fetch exact Forge candidate and verify formal inputs
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          dir="$RUNNER_TEMP/forge"; mkdir -p "$dir"; git -C "$dir" init -q
+          git -C "$dir" -c credential.helper= fetch --quiet --depth=1 https://github.com/atto-lang/atto-source.forge.git 5dd80dcda9b6e73a82aba7658cf40bb6f9a3b87d
+          git -C "$dir" checkout --quiet --detach FETCH_HEAD
+          test "$(git -C "$dir" rev-parse HEAD)" = 5dd80dcda9b6e73a82aba7658cf40bb6f9a3b87d
+          test "$(git -C "$dir" rev-parse HEAD:formal/DomainIdentityCasCppRefinement.smt2)" = eb45fc94e981c0f698e6ff62af1152bc400e7f01
+          test "$(git -C "$dir" rev-parse HEAD:formal/continuation-fusion-cancellation-refinement.mjs)" = 1674463869f6a94141b3158594ca97426070176a
+          test "$(git -C "$dir" rev-parse HEAD:formal/actor-physical-lifecycle-trace-v1.mjs)" = 4ba3fb76490a706b7cf0064b21a6ee47380a442b
+          git -C "$dir" fsck --strict
+      - name: Execute Z3 and formal checker self-tests
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -smt2 "$RUNNER_TEMP/forge/formal/DomainIdentityCasCppRefinement.smt2" > "$RUNNER_TEMP/cas.out"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat | diff - "$RUNNER_TEMP/cas.out"
+          cd "$RUNNER_TEMP/forge"
+          node formal/continuation-fusion-cancellation-refinement.mjs | tee "$RUNNER_TEMP/cancel.out"
+          grep -Fx '{"stages":4,"cancellationBoundaries":5,"executions":6,"traceAssertions":18,"mutationWitnesses":3,"maskExecutions":192,"omittedPollWitnesses":80,"result":"CONTINUATION_FUSION_CANCELLATION_REFINEMENT_PASS"}' "$RUNNER_TEMP/cancel.out"
+          node formal/actor-physical-lifecycle-trace-v1.mjs --self-test > "$RUNNER_TEMP/lifecycle.json"
+          node -e 'const v=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); if(v.positive!==9 || v.interleavings!==3432 || v.mutations!==20 || v.detected.array_operation!=="invalid event") process.exit(1)' "$RUNNER_TEMP/lifecycle.json"
+      - name: Compile and execute concrete atomic and identity runtime tests
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/forge"
+          for cxx in g++ clang++; do
+            for opt in 0 2; do
+              "$cxx" -std=c++20 -O"$opt" -Wall -Wextra -Werror -pedantic -pthread -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -no-pie -Iinclude tests/checked_atomic_i64_v1_test.cpp -o "$RUNNER_TEMP/atomic"
+              ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/atomic"
+              "$cxx" -std=c++17 -O"$opt" -Wall -Wextra -Werror -pedantic -pthread -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -no-pie -I. verification/monotonic_domain_v1_test.cpp -o "$RUNNER_TEMP/domain"
+              ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/domain"
+            done
+          done
+          g++ -std=c++20 -O1 -g -pthread -fsanitize=thread -fno-omit-frame-pointer -fno-pie -no-pie -Iinclude tests/checked_atomic_i64_v1_test.cpp -o "$RUNNER_TEMP/atomic-tsan"
+          TSAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/atomic-tsan"
+      - name: Execute actual Forge scalar compiler nested guests
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/forge"
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -Iinclude tools/forge_scalar.cpp -o "$RUNNER_TEMP/forge-scalar"
+          bash tests/native_nested_leading_scalar.sh "$RUNNER_TEMP/forge-scalar" | tee "$RUNNER_TEMP/nested.out"
+          grep -Fx 'FORGE_NESTED_SCALAR_PASS values=40 traps=20 rejects=4' "$RUNNER_TEMP/nested.out"
