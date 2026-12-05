@@ -1,0 +1,49 @@
+name: Eight-backend domain identity CAS qualification
+on:
+  pull_request:
+    paths: ['.github/workflows/atto-domain-identity-cas-eight-backends.yml']
+permissions: {}
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Install Z3 and qualify exact public heads
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          for spec in \
+            'java 44e440fbb5b62f43a75516ee3a211d6a9bd791da' \
+            'rs cc7bf557337d9405adef5e9729214d7757cd8ae6' \
+            'llvm 2dac023b864ee2ba71b4f54850b6894e81fcfb35' \
+            'forge 698ec16ad90ed373d5fc9e2d3adeb17c712f694d' \
+            'wasm 674b4b592b624d25ac0e57cd387fcb82070e6eab' \
+            'net 1597abe5194cd15ec1c54eca1835f6dd031dd676' \
+            'cranelift 0fd7ad1532b6de92a61155aeaf99cfed6adccf2b' \
+            'js 33dc546569dd38c205670871fc041f23fdce265b'; do
+            set -- $spec
+            backend="$1"; sha="$2"; dir="$RUNNER_TEMP/$backend"
+            git init -q "$dir"
+            (
+              cd "$dir"
+              git -c credential.helper= fetch --quiet --depth=1 "https://github.com/atto-lang/atto-source.$backend.git" "$sha"
+              git checkout --quiet --detach FETCH_HEAD
+              test "$(git rev-parse HEAD)" = "$sha"
+              test "$(git hash-object formal/DomainIdentityCas.smt2)" = 792f23a928c862966d2c87be3f6c85f0a4532954
+              test "$(git hash-object .github/workflows/domain-identity-cas.yml)" = db3ed6df387d910ec1d442ddd6fd262009b05f2c
+              git log -1 --format='SOURCE_HEAD_TREE %H %T'
+              timeout 60s z3 -smt2 formal/DomainIdentityCas.smt2 2> "$RUNNER_TEMP/$backend.err" | tee "$RUNNER_TEMP/$backend.out"
+              test ! -s "$RUNNER_TEMP/$backend.err"
+              python3 - "$RUNNER_TEMP/$backend.out" <<'PY'
+          from pathlib import Path
+          import sys
+          labels=["no counter decrease UNSAT","exhaustion sticky UNSAT","zero sticky UNSAT","duplicate successful ID UNSAT","stale CAS denied UNSAT","two final IDs SAT","mutant fetch-add wraps SAT","mutant stale read store duplicates SAT"]
+          expected=[v for l in labels for v in (l,l.split()[-1].lower())]
+          assert Path(sys.argv[1]).read_text().splitlines()==expected
+          PY
+              echo "DOMAIN_IDENTITY_CAS_BACKEND_PASS $backend $sha"
+            )
+          done
