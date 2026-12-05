@@ -1,0 +1,43 @@
+name: Forge monotonic domain runtime exact-head qualification
+on:
+  push:
+    branches: [ci/atto-monotonic-domain-runtime-v1-20261205]
+permissions: {}
+jobs:
+  runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Fetch and verify exact Forge source tree
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          dir="$RUNNER_TEMP/forge"
+          mkdir -p "$dir"
+          git -C "$dir" init -q
+          git -C "$dir" -c credential.helper= fetch --quiet --depth=1 https://github.com/atto-lang/atto-source.forge.git 698ec16ad90ed373d5fc9e2d3adeb17c712f694d
+          git -C "$dir" checkout --quiet --detach FETCH_HEAD
+          test "$(git -C "$dir" rev-parse HEAD)" = 698ec16ad90ed373d5fc9e2d3adeb17c712f694d
+          test "$(git -C "$dir" rev-parse HEAD:runtime/MonotonicDomainV1.hpp)" = 0ea6d5edf5bd3f988ddba5a9935c881fe1a423fa
+          test "$(git -C "$dir" rev-parse HEAD:verification/monotonic_domain_v1_test.cpp)" = a2fa122ccaef4c717f0e4fd7e96e97b3bc6c843e
+          git -C "$dir" fsck --strict
+          test -z "$(git -C "$dir" status --porcelain --untracked-files=all)"
+          git -C "$dir" log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+      - name: GCC and Clang O0/O2 with ASan and UBSan
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/forge"
+          for cxx in g++ clang++; do
+            for opt in 0 2; do
+              "$cxx" -std=c++17 -O"$opt" -Wall -Wextra -Werror -pedantic -pthread -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -I . verification/monotonic_domain_v1_test.cpp -o "$RUNNER_TEMP/domain-test"
+              ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/domain-test"
+              echo "DOMAIN_RUNTIME_PASS $cxx O$opt ASAN_UBSAN"
+            done
+          done
+      - name: GCC ThreadSanitizer concurrency run
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/forge"
+          g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -pedantic -pthread -fsanitize=thread -fno-omit-frame-pointer -fno-pie -no-pie -I . verification/monotonic_domain_v1_test.cpp -o "$RUNNER_TEMP/domain-tsan"
+          TSAN_OPTIONS=halt_on_error=1:history_size=7 "$RUNNER_TEMP/domain-tsan"
+          echo "DOMAIN_RUNTIME_PASS g++ TSAN"
