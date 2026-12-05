@@ -1,0 +1,125 @@
+name: Public multi-pool exact-blob qualification
+on:
+  push:
+    branches: ['ci/public-multipool-exact-blobs-dec05']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exact public proof blobs and mutation gates
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 - <<'PY'
+          import json,subprocess
+          from pathlib import Path
+          for row in json.loads(Path('manifest.json').read_text()):
+              p=subprocess.check_output(['git','hash-object',row['mirror_path']],text=True).strip()
+              if p!=row['blob']: raise SystemExit('BLOB_MISMATCH '+row['mirror_path'])
+              print('PUBLIC_EXACT_BLOB',row['repository'],row['head'],row['mirror_path'],p)
+          PY
+          sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          cd proof
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          model=Path('MultiPoolArbitrarySet.smt2').read_text()
+          mutations=[
+              ('allow-empty','(and nonempty amounts-valid','(and true amounts-valid',8,10,0,False,0,True),
+              ('omit-capacity','(<= (select cap p) max64)','true',6,2**64,2**64-1,True,1,True),
+              ('allow-negative-request','(>= (select amount p) 0)','true',9,10,0,True,-1,True),
+              ('skip-selected-pool','(and (valid p) (select chosen p) accepted)','(and (valid p) false accepted)',5,10,0,True,1,True),
+              ('bypass-reserve-check','(ite reserve reserve-ok release-ok)','(ite reserve true release-ok)',10,10,9,True,2,True),
+              ('bypass-release-check','(ite reserve reserve-ok release-ok)','(ite reserve reserve-ok true)',11,10,1,True,2,False),
+          ]
+          def run(s):
+              p=subprocess.run(['z3','-in','-smt2'],input=s,text=True,capture_output=True,timeout=60)
+              if p.returncode or p.stderr: raise SystemExit(repr(p))
+              return p.stdout.splitlines()
+          if run(model)!=['unsat']*11+['sat']*4: raise SystemExit('proof mismatch')
+          preamble=model.split('; 1.')[0]
+          queries=[l for l in model.splitlines() if l.startswith('(push)')]
+          if len(queries)!=15: raise SystemExit('query mismatch')
+          for name,old,new,q,cap,used,chosen,amount,reserve in mutations:
+              if preamble.count(old)!=1: raise SystemExit('nonunique mutation '+name)
+              constraints='\n(assert (= N 1))\n'+''.join(f'(assert (= {arr} ((as const (Array Int {typ})) {val})))\n' for arr,typ,val in [('cap','Int',cap),('used','Int',used),('chosen','Bool',str(chosen).lower()),('amount','Int',f'(- {-amount})' if amount<0 else amount)])+f'(assert (= reserve {str(reserve).lower()}))\n'
+              if run(preamble+constraints+queries[q-1])!=['unsat'] or run(preamble.replace(old,new,1)+constraints+queries[q-1])!=['sat']: raise SystemExit('undetected mutation '+name)
+              print('ARBITRARY_SET_MUTANT_DETECTED',name)
+          print('MULTI_POOL_ARBITRARY_SET_PASS 11 UNSAT 4 SAT 6 MUTANTS')
+          PY
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Execute exact public CAS reference
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git hash-object proof/MultiPoolCasReference.py)" = bd7c0cb5692804ad62904e03b27db6c935a64dc3
+          python3 -I proof/MultiPoolCasReference.py | tee "$RUNNER_TEMP/cas.out"
+          printf '%s\n' 'CAS_REFERENCE_PASS 46658 487319 93316 20739' 'CAS_MUTANT_DETECTED stale-success' 'CAS_MUTANT_DETECTED stale-denial' | diff - "$RUNNER_TEMP/cas.out"
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        opt: [0, 2]
+        compiler: [g++, clang++]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Execute exact public native candidate
+        env:
+          CXX: ${{ matrix.compiler }}
+          OPT: ${{ matrix.opt }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git hash-object native/MultiPoolReservationLedgerV1.hpp)" = 88677b213ef1f0fde8b7924d93df7208a49593d5
+          test "$(git hash-object native/multi_pool_reservation_ledger_v1.cpp)" = bd9cc9ab6e094dddc4b13f1703190a65547950cf
+          "$CXX" --version
+          "$CXX" -std=c++20 -O"$OPT" -g -Wall -Wextra -Werror -pthread -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie -I native native/multi_pool_reservation_ledger_v1.cpp -o "$RUNNER_TEMP/multi-pool"
+          "$RUNNER_TEMP/multi-pool" | tee "$RUNNER_TEMP/receipt"
+          echo 'MULTI_POOL_LEDGER_PASS 128 concurrent rounds' | diff - "$RUNNER_TEMP/receipt"
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        jdk: ['21','25']
+        mode: ['mixed','interpreted']
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Execute exact public Java candidate
+        env:
+          JDK: ${{ matrix.jdk }}
+          MODE: ${{ matrix.mode }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git hash-object java/MultiPoolReservationLedgerV1.java)" = 316cf61e29f7dc42355d9d99633d376d560cac5c
+          test "$(git hash-object java/MultiPoolReservationLedgerCheck.java)" = 4d3e28bf880650f5a22eaea7e6fc2d71332a5edf
+          export JAVA_HOME="$(printenv JAVA_HOME_${JDK}_X64)"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          java -version
+          javac -d "$RUNNER_TEMP/classes" java/*.java
+          opts=()
+          if [[ "$MODE" == interpreted ]]; then opts=(-Xint); fi
+          java "${opts[@]}" -cp "$RUNNER_TEMP/classes" MultiPoolReservationLedgerCheck | tee "$RUNNER_TEMP/receipt"
+          echo 'JAVA_MULTI_POOL_PASS 128 concurrent rounds 100000 zero-thread-allocation operations' | diff - "$RUNNER_TEMP/receipt"
