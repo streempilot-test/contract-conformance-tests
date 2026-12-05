@@ -29,7 +29,7 @@ jobs:
         working-directory: ${{ runner.temp }}/java-src
         run: |
           set -euo pipefail
-          mvn -B -ntp -DfailIfNoTests=true -Dsurefire.failIfNoSpecifiedTests=true -Dtest=ActorMemorySliceBulkRefundRetryTest clean test
+          mvn -B -ntp -Dmaven.compiler.release=25 -DfailIfNoTests=true -Dsurefire.failIfNoSpecifiedTests=true -Dtest=ActorMemorySliceBulkRefundRetryTest clean test
           python3 - <<'PY'
           import xml.etree.ElementTree as ET
           p='target/surefire-reports/TEST-dev.oreslang.runtime.ActorMemorySliceBulkRefundRetryTest.xml'
