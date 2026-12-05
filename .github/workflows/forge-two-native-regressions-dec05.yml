@@ -1,0 +1,62 @@
+name: Forge linked cache and checked distributivity exact candidates
+on:
+  push:
+    branches: ['ci/forge-two-native-regressions-dec05']
+permissions: {}
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: linked-cache
+            head: 28e095b949d9748db1921d190eac0cd22ac29700
+            cmake: f52f6f433400ffc43ada0793a0d0c4dfaa3e723a
+            file: tests/linked_object_session.cpp
+            blob: 2a573fc86592868cb82d544437d2330f09bdaa27
+            target: forge_linked_object_session_test
+            tests: '^forge_linked_object_session_native$'
+          - lane: distributivity
+            head: 3b60445b7e44afda1778d34573a9d97c333e568b
+            cmake: e32b69e8fa3c528828f74e052c99d69545a7f1a7
+            file: verification/native_checked_distributivity.py
+            blob: 986165693bed9c38433427da40c61a0285325394
+            target: oresforge
+            tests: '^forge_native_checked_(distributivity|reassociation)$'
+    steps:
+      - name: Build and test pinned public source
+        env:
+          SOURCE_HEAD: ${{ matrix.head }}
+          CMAKE_BLOB: ${{ matrix.cmake }}
+          TEST_FILE: ${{ matrix.file }}
+          TEST_BLOB: ${{ matrix.blob }}
+          BUILD_TARGET: ${{ matrix.target }}
+          TEST_REGEX: ${{ matrix.tests }}
+          LANE: ${{ matrix.lane }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/source" "$RUNNER_TEMP/git-home"
+          export HOME="$RUNNER_TEMP/git-home" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 PYTHONDONTWRITEBYTECODE=1
+          cd "$RUNNER_TEMP/source"
+          git init -q
+          git -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.forge.git "$SOURCE_HEAD"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git hash-object CMakeLists.txt)" = "$CMAKE_BLOB"
+          test "$(git hash-object "$TEST_FILE")" = "$TEST_BLOB"
+          test "$(git hash-object compiler/call_native.cpp)" = f33514c3075a2de345c35c5592d84d6ab6ca60a9
+          test "$(git hash-object verification/native_call_executable.py)" = 33379b9e7dbbbbac58cf9b3aeb39b315f6b5dda1
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          cmake -S . -B "$RUNNER_TEMP/build" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/build" --target "$BUILD_TARGET" --parallel 2
+          ctest --test-dir "$RUNNER_TEMP/build" -R "$TEST_REGEX" --verbose --output-on-failure --no-tests=error | tee "$RUNNER_TEMP/tests.log"
+          if [[ "$LANE" == linked-cache ]]; then
+            grep -F 'FORGE_LINKED_VALIDATION_FENCE|warm_reject=pass|empty_validator=pass|empty_object=pass|oversize_object=pass|rollback=pass' "$RUNNER_TEMP/tests.log"
+          else
+            grep -E 'FORGE_NATIVE_DISTRIBUTIVITY_PASS .*executions=2916' "$RUNNER_TEMP/tests.log"
+            grep -E 'FORGE_NATIVE_REASSOCIATION_PASS .*executions=1372' "$RUNNER_TEMP/tests.log"
+          fi
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
