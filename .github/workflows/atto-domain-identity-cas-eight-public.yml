@@ -1,0 +1,50 @@
+name: Atto domain identity CAS eight-public-backend exact-head proof
+on:
+  push:
+    branches: [ci/atto-domain-identity-cas-eight-public-20261205]
+permissions: {}
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch and verify exact public backend heads
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          while read -r backend sha; do
+            dir="$RUNNER_TEMP/$backend"
+            mkdir -p "$dir"
+            git -C "$dir" init -q
+            git -C "$dir" -c credential.helper= fetch --quiet --depth=1 "https://github.com/atto-lang/atto-source.$backend.git" "$sha"
+            git -C "$dir" checkout --quiet --detach FETCH_HEAD
+            test "$(git -C "$dir" rev-parse HEAD)" = "$sha"
+            test "$(git -C "$dir" rev-parse HEAD:formal/DomainIdentityCas.smt2)" = 792f23a928c862966d2c87be3f6c85f0a4532954
+            test "$(git -C "$dir" rev-parse HEAD:.github/workflows/domain-identity-cas.yml)" = db3ed6df387d910ec1d442ddd6fd262009b05f2c
+            git -C "$dir" fsck --strict
+            test -z "$(git -C "$dir" status --porcelain --untracked-files=all)"
+            git -C "$dir" log -1 --format="SOURCE_HEAD_TREE %H %T"
+            echo "DOMAIN_IDENTITY_CAS_SOURCE_VERIFIED $backend $sha"
+          done <<'EOF'
+          java 44e440fbb5b62f43a75516ee3a211d6a9bd791da
+          rs cc7bf557337d9405adef5e9729214d7757cd8ae6
+          llvm 2dac023b864ee2ba71b4f54850b6894e81fcfb35
+          wasm 674b4b592b624d25ac0e57cd387fcb82070e6eab
+          net 1597abe5194cd15ec1c54eca1835f6dd031dd676
+          cranelift d701e2d7d37b50313499a81ce252861192676d29
+          js 55aaf9d683f3c8243c46308ba2816ec7f8481c21
+          forge 698ec16ad90ed373d5fc9e2d3adeb17c712f694d
+          EOF
+      - name: Execute Z3 domain identity proof and transcript assertions
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/forge"
+          timeout 60s z3 -smt2 formal/DomainIdentityCas.smt2 > "$RUNNER_TEMP/cas.log" 2> "$RUNNER_TEMP/cas.stderr"
+          test ! -s "$RUNNER_TEMP/cas.stderr"
+          grep -E '^(sat|unsat)$' "$RUNNER_TEMP/cas.log" > "$RUNNER_TEMP/cas.outcomes"
+          printf '%s\n' unsat unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/cas.outcomes"
+          grep -q 'DOMAIN_IDENTITY_CAS_PASS 5 UNSAT 3 SAT' "$RUNNER_TEMP/cas.log" && exit 1 || true
+          echo "DOMAIN_IDENTITY_CAS_PASS 5 UNSAT 3 SAT"
