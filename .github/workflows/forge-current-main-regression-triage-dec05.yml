@@ -1,0 +1,46 @@
+name: Forge current main native regression triage
+on:
+  push:
+    branches: ['ci/forge-current-main-regression-triage-dec05']
+permissions: {}
+jobs:
+  triage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Build exact public source and targeted host tests
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/source" "$RUNNER_TEMP/git-home"
+          export HOME="$RUNNER_TEMP/git-home" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
+          cd "$RUNNER_TEMP/source"
+          git init -q
+          git -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.forge.git 21e72e8fa7d3e3baad4762281fcd62357fee1137
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 21e72e8fa7d3e3baad4762281fcd62357fee1137
+          test "$(git hash-object CMakeLists.txt)" = f52f6f433400ffc43ada0793a0d0c4dfaa3e723a
+          test "$(git hash-object tests/conditional_return_native_guest.mjs)" = 7a3f7b39d5a05432d832f504f9dfe1733a748ba6
+          test "$(git hash-object verification/actor_incarnation_memory_v1_test.cpp)" = e9fb5592b0bc7407582b56bed48609577818f65d
+          test "$(git hash-object verification/actor_incarnation_owner_v1_test.cpp)" = 93314afe5fe5605af62b248bbccf94cf3a24e371
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          cmake -S . -B "$RUNNER_TEMP/build" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/build" --target oresforge oresforge_actor_incarnation_memory_v1 oresforge_actor_incarnation_owner_v1 --parallel 2
+      - name: Conditional return and AST budget baseline
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          timeout 180s node tests/conditional_return_native_guest.mjs "$RUNNER_TEMP/build/oresforge"
+      - name: Actor incarnation memory and owner baseline
+        if: ${{ success() || failure() }}
+        run: |
+          set -euo pipefail
+          test -x "$RUNNER_TEMP/build/oresforge_actor_incarnation_memory_v1"
+          test -x "$RUNNER_TEMP/build/oresforge_actor_incarnation_owner_v1"
+          ctest --test-dir "$RUNNER_TEMP/build" -R '^oresforge_actor_incarnation_(memory|owner)_v1_host$' --output-on-failure --verbose --no-tests=error
+      - name: Verify source unchanged
+        if: ${{ always() }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
