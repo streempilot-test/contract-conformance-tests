@@ -1,0 +1,34 @@
+name: Forge nested closure exact-head host qualification
+on:
+  push:
+    branches: [ci/forge-nested-closure-874-20261205]
+permissions: {}
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Fetch and verify exact public Forge tree
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          dir="$RUNNER_TEMP/forge"; mkdir -p "$dir"; git -C "$dir" init -q
+          git -C "$dir" -c credential.helper= fetch --quiet --depth=1 https://github.com/atto-lang/atto-source.forge.git 42eddc47119d2b0d0162c773b478a29222024d4b
+          git -C "$dir" checkout --quiet --detach FETCH_HEAD
+          test "$(git -C "$dir" rev-parse HEAD)" = 42eddc47119d2b0d0162c773b478a29222024d4b
+          test "$(git -C "$dir" rev-parse HEAD:tests/native_nested_leading_scalar.sh)" = 22e1eabee9a624e49ce38a0695419ee56667010a
+          test "$(git -C "$dir" rev-parse HEAD:.github/workflows/native-nested-scalar-closure.yml)" = 5330a251abfd771dfb460ed2b8d688a1146539a0
+          git -C "$dir" fsck --strict
+          test -z "$(git -C "$dir" status --porcelain --untracked-files=all)"
+          git -C "$dir" log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+      - name: Build actual Forge scalar emitter
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/forge"
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -I include tools/forge_scalar.cpp -o "$RUNNER_TEMP/forge_scalar"
+      - name: Execute generated guests with GCC/Clang O0/O2 ASan/UBSan
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/forge"
+          bash tests/native_nested_leading_scalar.sh "$RUNNER_TEMP/forge_scalar" | tee "$RUNNER_TEMP/receipt"
+          grep -Fx 'FORGE_NESTED_SCALAR_PASS values=40 traps=20 rejects=4' "$RUNNER_TEMP/receipt"
