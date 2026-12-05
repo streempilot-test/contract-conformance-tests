@@ -1,0 +1,21 @@
+name: Public socket cancel budget model
+on:
+  push:
+    branches: ['ci/public-socket-cancel-model-20261204']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exact model replay
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/registry-socket-cancel-budget.mjs)" = b9caf780d817014fae12beaee6bf9d29ebe49836
+          node formal/registry-socket-cancel-budget.mjs | tee /tmp/cancel.json
+          node -e 'const r=require("/tmp/cancel.json");if(r.baseline.states!==423||r.baseline.attempts!==8037||r.baseline.edges!==2376||r.controls.length!==4||r.controls.some(x=>!x.violation))process.exit(1)'
+          git log -1 --format='CARRIER_HEAD_TREE %H %T'
