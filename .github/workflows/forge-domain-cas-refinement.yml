@@ -15,7 +15,7 @@ jobs:
           dir="$RUNNER_TEMP/forge"; mkdir -p "$dir"; git -C "$dir" init -q
           git -C "$dir" -c credential.helper= fetch --quiet --depth=1 https://github.com/atto-lang/atto-source.forge.git 79e19a5dcd8a7a41083d8a4428c22bb8298b4681
           git -C "$dir" checkout --quiet --detach FETCH_HEAD
-          test "$(git -C "$dir" rev-parse HEAD)" = 2c7848289a8eb48957204114f94159d12f153bbc
+          test "$(git -C "$dir" rev-parse HEAD)" = 79e19a5dcd8a7a41083d8a4428c22bb8298b4681
           test "$(git -C "$dir" rev-parse HEAD:formal/DomainIdentityCasCppRefinement.smt2)" = eb45fc94e981c0f698e6ff62af1152bc400e7f01
           test "$(git -C "$dir" rev-parse HEAD:runtime/MonotonicDomainV1.hpp)" = 0ea6d5edf5bd3f988ddba5a9935c881fe1a423fa
           test "$(git -C "$dir" rev-parse HEAD:verification/monotonic_domain_v1_test.cpp)" = a2fa122ccaef4c717f0e4fd7e96e97b3bc6c843e
