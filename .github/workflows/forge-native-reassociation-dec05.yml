@@ -1,0 +1,29 @@
+name: Forge real checked reassociation guests
+on:
+  push:
+    branches: ['ci/forge-native-reassociation-dec05']
+permissions: {}
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Build pinned candidate and execute native regressions
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/source" "$RUNNER_TEMP/git-home"
+          export HOME="$RUNNER_TEMP/git-home" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 PYTHONDONTWRITEBYTECODE=1
+          cd "$RUNNER_TEMP/source"
+          git init -q
+          git -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.forge.git bfa8689c7b5e9d38ebeffc58dd4b30a4b7b58fb6
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = bfa8689c7b5e9d38ebeffc58dd4b30a4b7b58fb6
+          test "$(git hash-object CMakeLists.txt)" = f52f6f433400ffc43ada0793a0d0c4dfaa3e723a
+          test "$(git hash-object verification/native_checked_reassociation.py)" = eb803e3b797a6cc65131c73d8ded2ae80ea8d4e0
+          test "$(git hash-object verification/native_call_executable.py)" = 33379b9e7dbbbbac58cf9b3aeb39b315f6b5dda1
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          cmake -S . -B "$RUNNER_TEMP/build" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/build" --target oresforge --parallel 2
+          ctest --test-dir "$RUNNER_TEMP/build" -R '^forge_native_checked_reassociation$|^oresforge_real_native_recursive_calls$' --output-on-failure --verbose --no-tests=error
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
