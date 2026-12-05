@@ -1,0 +1,119 @@
+name: Forge batch 15 exact-head implementation and formal qualification
+on:
+  push:
+    branches: [ci/forge-batch15-879-exact-head-20261205]
+permissions: {}
+jobs:
+  integrated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Fetch exact public Forge batch tree and verify every source blob
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          dir="$RUNNER_TEMP/forge"; mkdir -p "$dir"; git -C "$dir" init -q
+          git -C "$dir" -c credential.helper= fetch --quiet --depth=1 https://github.com/atto-lang/atto-source.forge.git 9a5751c3598ca5b1cde3c1042d00fc078b660f6b
+          git -C "$dir" checkout --quiet --detach FETCH_HEAD
+          test "$(git -C "$dir" rev-parse HEAD)" = 9a5751c3598ca5b1cde3c1042d00fc078b660f6b
+          verify() { test "$(git -C "$dir" rev-parse "HEAD:$1")" = "$2"; }
+          verify formal/actor-physical-lifecycle-trace-v1.mjs 4ba3fb76490a706b7cf0064b21a6ee47380a442b
+          verify formal/continuation-fusion-cancellation-refinement.mjs 1674463869f6a94141b3158594ca97426070176a
+          verify formal/DomainIdentityCasCppRefinement.smt2 eb45fc94e981c0f698e6ff62af1152bc400e7f01
+          verify include/atto/checked_i64.hpp 856e554994591f73ee4d74d10385c1e39d9d42f8
+          verify include/atto/checked_atomic_i64_v1.hpp 43347bf36f7a9e8577dc880a21698da7797387ab
+          verify runtime/MonotonicDomainV1.hpp 0ea6d5edf5bd3f988ddba5a9935c881fe1a423fa
+          verify shared/oreslang/runtime/NativeSelectContinuationFence.hpp bcebf672c7c7c1bdc2a9dff5b96b51179c7f0ec5
+          verify runtime/MultiPoolScopedAllocationV1.hpp ef24c41f1b1bae1f0f8bae1050bd70ff4cd3257e
+          verify runtime/MultiPoolReservationLedgerV1.hpp 88677b213ef1f0fde8b7924d93df7208a49593d5
+          verify tests/checked_atomic_i64_v1_test.cpp 53f0134bd3c00969ddb493f64676f7e1fba8502b
+          verify tests/native_nested_leading_scalar.sh 25d5b098a3e4bcc1b4851691fa4f5eab82096f95
+          verify verification/monotonic_domain_v1_test.cpp a2fa122ccaef4c717f0e4fd7e96e97b3bc6c843e
+          verify verification/multi-pool-actual-refinement-v1/continuation_physical_trace.cpp 18e6ea03c401bd714409f162f3260d1babc41843
+          verify tools/forge_scalar.cpp 9e2a5ac181e15cd84b3cc6978851d3e0060a070a
+          git -C "$dir" fsck --strict
+          test -z "$(git -C "$dir" status --porcelain --untracked-files=all)"
+          git -C "$dir" log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+      - name: Execute Z3 CAS refinement and both executable formal models
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -version
+          timeout 60s z3 -smt2 "$RUNNER_TEMP/forge/formal/DomainIdentityCasCppRefinement.smt2" > "$RUNNER_TEMP/cas.out" 2> "$RUNNER_TEMP/cas.err"
+          test ! -s "$RUNNER_TEMP/cas.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat | diff - "$RUNNER_TEMP/cas.out"
+          echo DOMAIN_IDENTITY_CPP_REFINEMENT_PASS unsat=8 sat=4
+          cd "$RUNNER_TEMP/forge"
+          node --check formal/continuation-fusion-cancellation-refinement.mjs
+          node formal/continuation-fusion-cancellation-refinement.mjs | tee "$RUNNER_TEMP/cancel.out"
+          grep -Fx '{"stages":4,"cancellationBoundaries":5,"executions":6,"traceAssertions":18,"mutationWitnesses":3,"maskExecutions":192,"omittedPollWitnesses":80,"result":"CONTINUATION_FUSION_CANCELLATION_REFINEMENT_PASS"}' "$RUNNER_TEMP/cancel.out"
+          node --check formal/actor-physical-lifecycle-trace-v1.mjs
+          node formal/actor-physical-lifecycle-trace-v1.mjs --self-test > "$RUNNER_TEMP/lifecycle.json"
+          node -e 'const v=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); if(v.positive!==9 || v.interleavings!==3432 || v.mutations!==20 || v.detected.array_operation!=="invalid event") process.exit(1); console.log("PHYSICAL_CHECKER_SELF_TEST_PASS positives=9 interleavings=3432 mutations=20")' "$RUNNER_TEMP/lifecycle.json"
+      - name: Checked atomic i64 GCC/Clang O0/O2 ASan/UBSan plus TSan
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/forge"
+          for cxx in g++ clang++; do
+            for opt in 0 2; do
+              "$cxx" -std=c++20 -O"$opt" -Wall -Wextra -Werror -pedantic -pthread -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -no-pie -Iinclude tests/checked_atomic_i64_v1_test.cpp -o "$RUNNER_TEMP/atomic-test"
+              timeout 60s env ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/atomic-test"
+              echo "CHECKED_ATOMIC_PASS $cxx O$opt ASAN_UBSAN"
+            done
+          done
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -pedantic -pthread -fsanitize=thread -fno-omit-frame-pointer -fno-pie -no-pie -Iinclude tests/checked_atomic_i64_v1_test.cpp -o "$RUNNER_TEMP/atomic-tsan"
+          timeout 60s env TSAN_OPTIONS=halt_on_error=1:history_size=7 "$RUNNER_TEMP/atomic-tsan"
+          echo CHECKED_ATOMIC_TSAN_PASS
+      - name: Actual Forge scalar compiler and nested guest execution
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/forge"
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -Iinclude tools/forge_scalar.cpp -o "$RUNNER_TEMP/forge-scalar"
+          bash tests/native_nested_leading_scalar.sh "$RUNNER_TEMP/forge-scalar" | tee "$RUNNER_TEMP/nested.out"
+          grep -Fx 'FORGE_NESTED_SCALAR_PASS values=40 traps=20 rejects=4' "$RUNNER_TEMP/nested.out"
+      - name: Concrete monotonic identity allocator GCC/Clang O0/O2 ASan/UBSan
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/forge"
+          for cxx in g++ clang++; do
+            for opt in 0 2; do
+              "$cxx" -std=c++17 -O"$opt" -Wall -Wextra -Werror -pedantic -pthread -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -no-pie -I . verification/monotonic_domain_v1_test.cpp -o "$RUNNER_TEMP/domain-test"
+              timeout 60s env ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/domain-test"
+              echo "DOMAIN_RUNTIME_PASS $cxx O$opt"
+            done
+          done
+      - name: Native physical lifecycle host traces and mutation
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/forge"
+          inc="$RUNNER_TEMP/native-headers"; mkdir -p "$inc"
+          cp shared/oreslang/runtime/NativeSelectContinuationFence.hpp "$inc/"
+          cp runtime/MultiPoolScopedAllocationV1.hpp "$inc/"
+          cp runtime/MultiPoolReservationLedgerV1.hpp "$inc/"
+          for profile in gcc sanitize; do
+            case "$profile" in
+              gcc) cxx=g++; flags=(-O2);;
+              sanitize) cxx=clang++; flags=(-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer);;
+            esac
+            "$cxx" -std=c++20 -pthread -Wall -Wextra -Wpedantic -Werror "${flags[@]}" -I"$inc" verification/multi-pool-actual-refinement-v1/continuation_physical_trace.cpp -o "$RUNNER_TEMP/trace"
+            for mode in running queued migrate fail1 fail2; do
+              for round in {1..16}; do
+                timeout 15 "$RUNNER_TEMP/trace" "$mode" > "$RUNNER_TEMP/trace.json"
+                node formal/actor-physical-lifecycle-trace-v1.mjs < "$RUNNER_TEMP/trace.json" > /dev/null
+              done
+              echo "OBSERVED_TRACE_PASS $profile $mode rounds=16"
+            done
+            "$RUNNER_TEMP/trace" migrate > "$RUNNER_TEMP/trace.json"
+            node --input-type=module - "$RUNNER_TEMP/trace.json" <<'JS' > "$RUNNER_TEMP/early.json"
+          import fs from 'node:fs';
+          const t=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
+          const settlement=t.events.pop();
+          t.events.splice(t.events.findIndex(e=>e.op==='release_begin'),0,settlement);
+          console.log(JSON.stringify(t));
+          JS
+            if node formal/actor-physical-lifecycle-trace-v1.mjs < "$RUNNER_TEMP/early.json" > "$RUNNER_TEMP/bad.log" 2>&1; then exit 1; fi
+            grep -F 'Error: premature settlement' "$RUNNER_TEMP/bad.log"
+          done
+          test -z "$(git -C "$RUNNER_TEMP/forge" status --porcelain --untracked-files=all)"
+          echo NATIVE_PHYSICAL_TRACE_PASS cases=160 profiles=2
