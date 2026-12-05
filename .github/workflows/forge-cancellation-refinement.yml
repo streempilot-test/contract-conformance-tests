@@ -1,0 +1,30 @@
+name: Forge continuation fusion cancellation exact-head proof
+on:
+  push:
+    branches: [ci/forge-cancellation-refinement-875-20261205]
+permissions: {}
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fetch and authenticate exact public Forge head
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          dir="$RUNNER_TEMP/forge"; mkdir -p "$dir"; git -C "$dir" init -q
+          git -C "$dir" -c credential.helper= fetch --quiet --depth=1 https://github.com/atto-lang/atto-source.forge.git 70091a755baacfd23b76ac27d94af0c36e3e096a
+          git -C "$dir" checkout --quiet --detach FETCH_HEAD
+          test "$(git -C "$dir" rev-parse HEAD)" = 70091a755baacfd23b76ac27d94af0c36e3e096a
+          test "$(git -C "$dir" rev-parse HEAD:formal/continuation-fusion-cancellation-refinement.mjs)" = dbf20f7b8c97728763763d3c18fa848e46c10cb3
+          test "$(git -C "$dir" rev-parse HEAD:.github/workflows/continuation-fusion-cancellation-refinement.yml)" = 70e32e9d8e6591e8c1a6421efb160eb06b0fe3df
+          git -C "$dir" fsck --strict
+          test -z "$(git -C "$dir" status --porcelain --untracked-files=all)"
+          git -C "$dir" log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+      - name: Execute trace refinement and mutation witnesses
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/forge"
+          node --check formal/continuation-fusion-cancellation-refinement.mjs
+          node formal/continuation-fusion-cancellation-refinement.mjs | tee "$RUNNER_TEMP/model.log"
+          grep -Fx '{"stages":4,"cancellationBoundaries":5,"executions":6,"traceAssertions":18,"mutationWitnesses":3,"result":"CONTINUATION_FUSION_CANCELLATION_REFINEMENT_PASS"}' "$RUNNER_TEMP/model.log"
