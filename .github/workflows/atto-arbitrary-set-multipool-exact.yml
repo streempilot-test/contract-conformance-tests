@@ -1,0 +1,36 @@
+name: Arbitrary pool-set formal qualification
+on:
+  pull_request:
+    paths: ['.github/workflows/atto-arbitrary-set-multipool-exact.yml']
+permissions: {}
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch public exact head and execute proof
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3 libz3-4
+          git init -q "$RUNNER_TEMP/conformance"
+          cd "$RUNNER_TEMP/conformance"
+          git -c credential.helper= fetch --quiet --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 4b746209ac6b1ea7f3bfb4eb30475db40bbceeea
+          git checkout --quiet --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 4b746209ac6b1ea7f3bfb4eb30475db40bbceeea
+          test "$(git hash-object formal/MultiPoolArbitrarySet.smt2)" = ba3f00b6da2c32a07af89ec0ffe446e5dd4afd78
+          test "$(git hash-object formal/verify_multi_pool_arbitrary_set.py)" = a434ab347f6a83fc20747ff7d121f07b941c5dc9
+          test "$(git hash-object .github/workflows/multi-pool-arbitrary-set.yml)" = 5bcba82e2e85f02de2ae05186c94b142f4ba03c6
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          timeout 90s z3 -smt2 formal/MultiPoolArbitrarySet.smt2 2> "$RUNNER_TEMP/z3.err" | tee "$RUNNER_TEMP/z3.out"
+          test ! -s "$RUNNER_TEMP/z3.err"
+          { for i in {1..11}; do echo unsat; done; for i in {1..4}; do echo sat; done; } | diff - "$RUNNER_TEMP/z3.out"
+          python3 formal/verify_multi_pool_arbitrary_set.py | tee "$RUNNER_TEMP/mutants.out"
+          for item in empty-selection reserve-capacity release-underflow unselected-update negative-amount; do
+            grep -Fx "ARBITRARY_SET_MUTANT_DETECTED $item" "$RUNNER_TEMP/mutants.out"
+          done
+          grep -Eq '^ARBITRARY_SET_SOLVER_VERSION [0-9.]+$' "$RUNNER_TEMP/mutants.out"
+          grep -Fx 'ARBITRARY_SET_VERIFICATION_PASS queries=15 mutants=5' "$RUNNER_TEMP/mutants.out"
+          echo "ARBITRARY_SET_EXACT_HEAD_PASS 4b746209ac6b1ea7f3bfb4eb30475db40bbceeea"
