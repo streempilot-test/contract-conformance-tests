@@ -1,0 +1,47 @@
+name: Forge merged formal batch 723-728
+on:
+  push:
+    branches: ['ci/forge-formal-batch-723-728-dec04']
+permissions: {}
+jobs:
+  proofs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch pinned public Forge revision without credentials
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/source" "$RUNNER_TEMP/git-home"
+          export HOME="$RUNNER_TEMP/git-home" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
+          git -C "$RUNNER_TEMP/source" init -q
+          git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraHeader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.forge.git 0ff675fa58714771626dc68371a412ef97e5ab20
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)" = 0ff675fa58714771626dc68371a412ef97e5ab20
+          git -C "$RUNNER_TEMP/source" log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute five exact solver transcripts
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 --version
+          python3 - <<'PY'
+          import pathlib, re, subprocess
+          models = [["DomainIdentityCas","792f23a928c862966d2c87be3f6c85f0a4532954",5,3],["CancellationRegistrationIdentity","69afe14d9cf8b6c89a72ab41420d7e1b1b9653ec",8,4],["RegistryReplayIdentity","e0a68fce522e18b8899c152b360b6901fbfa2adc",5,3],["StrictResourceOrder","5bb8c0c9fd14b119c99bf2e74407367aaf473291",5,3],["CheckedSignedShiftDistance","4be17c5a3704bfd9ea4a2f4c5f998959fbbb334c",6,4]]
+          for name, blob, u, s in models:
+              path = pathlib.Path('formal') / (name + '.smt2')
+              if subprocess.check_output(['git','hash-object',str(path)],text=True).strip() != blob:
+                  raise SystemExit('model blob mismatch: '+name)
+              labels = re.findall(r'\(echo "([^"]+)"\)',path.read_text())
+              if len(labels) != u+s:
+                  raise SystemExit('unexpected label count: '+name)
+              expected = [line for i,label in enumerate(labels) for line in (label,'unsat' if i<u else 'sat')]
+              p = subprocess.run(['z3','-smt2',str(path)],capture_output=True,text=True,timeout=60,check=True)
+              if p.stderr or p.stdout.splitlines() != expected:
+                  raise SystemExit('unexpected solver transcript: '+name+' '+p.stdout+' '+p.stderr)
+              print(p.stdout,end='')
+              print(f'FORGE_PROOF_PASS {name} {u} UNSAT {s} SAT')
+          print('FORGE_BATCH_PASS 29 UNSAT 17 SAT')
+          PY
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
