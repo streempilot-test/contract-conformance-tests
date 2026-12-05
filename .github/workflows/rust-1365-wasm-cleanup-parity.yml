@@ -1,0 +1,52 @@
+name: Rust WASM cleanup receipt parity
+on:
+  push:
+    branches: [ci/rust-1365-wasm-cleanup-parity-20261205]
+  pull_request:
+    paths: ['.github/workflows/rust-1365-wasm-cleanup-parity.yml']
+permissions:
+  contents: read
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Exact Rust lifecycle ledger
+        run: |
+          set -euo pipefail
+          git init source
+          GIT_TERMINAL_PROMPT=0 git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 0039e80d32993a111e848e48878848a592227db7
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 0039e80d32993a111e848e48878848a592227db7
+          test "$(git hash-object src/actor_task_lifecycle.rs)" = 043db5097e1f85d4bf7f176c517a487b1017789c
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          rustc --version
+          cargo test --lib actor_task_lifecycle::tests -- --nocapture | tee "$RUNNER_TEMP/rust.out"
+          for name in full_width_cleanup_lifo_blocks_retirement_and_replay cancelled_suspension_needs_physical_return_and_cleanup_receipt quarantined_cleanup_retains_debt_and_blocks_sibling_claim; do
+            grep -E "test .*::$name \.\.\. ok$" "$RUNNER_TEMP/rust.out"
+          done
+          echo RUST_CLEANUP_LEDGER_PASS
+          git diff --exit-code HEAD --
+  wasm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Actual Wasm host lifecycle and capture-map tests
+        run: |
+          set -euo pipefail
+          git init source
+          GIT_TERMINAL_PROMPT=0 git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.wasm.git 4dc3c186d58fec8f981d82869de33fe81457d879
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 4dc3c186d58fec8f981d82869de33fe81457d879
+          test "$(git hash-object src/actor-task-lifecycle.mjs)" = 59f6590decc9dfa86070d3720af43eedd714b543
+          test "$(git hash-object tests/actor-task-lifecycle.test.mjs)" = deded2019fc76b475b8e4ccb65f1be8a71872384
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node --version
+          node --test tests/actor-task-lifecycle.test.mjs tests/cleanup-capture-map.test.mjs | tee "$RUNNER_TEMP/wasm.out"
+          grep -E '^# pass [1-9][0-9]*$' "$RUNNER_TEMP/wasm.out"
+          grep -Fx '# fail 0' "$RUNNER_TEMP/wasm.out"
+          grep -Fx '# skipped 0' "$RUNNER_TEMP/wasm.out"
+          echo WASM_CLEANUP_LEDGER_PASS
+          git diff --exit-code HEAD --
