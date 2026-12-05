@@ -1,0 +1,51 @@
+name: Eight backend exact attached state topology and mutations
+on:
+  push:
+    branches: ['ci/atto-eight-backend-topology-mutations-dec04']
+permissions: {}
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch public merged revisions and replay exact proof code
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 --version
+          mkdir -p "$RUNNER_TEMP/git-home"
+          export HOME="$RUNNER_TEMP/git-home" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
+          cd "$RUNNER_TEMP"
+          python3 - <<'PY'
+          import pathlib, subprocess, textwrap
+          repos = [["forge","2975e884764cd35d8ef509649ab94b2fb5fdd8fb"],["llvm","fd06b7a827a1560563410baea710da2fabe55703"],["rs","97a4e74a2626ac19412875f64dcde77b8ab76e38"],["net","b34829333efa4bdf2f5b91f67087fd238f204a4c"],["cranelift","acae9814136c491909794d0c27f2561011399709"],["java","545360bd8f46b42b7a0e9af0442586ac2aecebb2"],["js","ce08a00127726e0e11986b96969e002b769ad5af"],["wasm","987e7d3028488d69aad4685e9b53c32a6e5ad465"]]
+          files = [('formal/AttachedStateTopologyInduction.smt2','dca3eff1c8fc1544e0d66e3819273890f1fe53aa'),('.github/workflows/attached-state-topology-induction.yml','37d9cd91b3dc0f2da3ffb92f03ba3cffab6511c1')]
+          def git(dest,*args):
+              return subprocess.check_output(['git',*args],cwd=dest,text=True).strip()
+          for name,sha in repos:
+              dest=pathlib.Path(name)
+              dest.mkdir()
+              git(dest,'init','-q')
+              git(dest,'-c','credential.helper=','-c','http.extraheader=','fetch','--depth=1','--no-tags','https://github.com/atto-lang/atto-source.'+name+'.git',sha)
+              git(dest,'checkout','--detach','FETCH_HEAD')
+              if git(dest,'rev-parse','HEAD')!=sha:
+                  raise SystemExit('wrong source head '+name)
+              for file,blob in files:
+                  if git(dest,'hash-object',file)!=blob:
+                      raise SystemExit('wrong blob '+name+' '+file)
+              content=(dest/files[1][0]).read_text()
+              start="          python3 - <<'PY'\n"
+              end="\n          PY\n"
+              if content.count(start)!=1 or content.count(end)!=1:
+                  raise SystemExit('unexpected exact proof block '+name)
+              script=textwrap.dedent(content.split(start)[1].split(end)[0])
+              result=subprocess.run(['python3','-c',script],cwd=dest,capture_output=True,text=True,timeout=180,check=True)
+              print(result.stdout,end='')
+              if result.stderr or result.stdout.splitlines()[-1:]!=['TOPOLOGY_PASS 9 UNSAT 6 SAT 7 MUTANTS'] or result.stdout.count('TOPOLOGY_MUTANT_DETECTED ')!=7:
+                  raise SystemExit('invalid proof receipt '+name+' '+result.stderr)
+              if git(dest,'status','--porcelain','--untracked-files=all'):
+                  raise SystemExit('dirty source '+name)
+              print('TOPOLOGY_BACKEND_PASS',name,git(dest,'log','-1','--format=%H %T'),flush=True)
+          print('TOPOLOGY_EIGHT_BACKEND_PASS 72 UNSAT 48 SAT 56 MUTANTS')
+          PY
