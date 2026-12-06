@@ -35,7 +35,6 @@ jobs:
           java-version: '25'
           distribution: 'graalvm'
           github-token: ${{ github.token }}
-          cache: maven
       - name: Execute exact-head Z3 settlement proof and mutation driver
         run: |
           set -euo pipefail
