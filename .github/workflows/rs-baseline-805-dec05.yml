@@ -1,0 +1,36 @@
+name: Rust baseline exact public source qualification
+on:
+  push:
+    branches: ['ci/rs-baseline-805-dec05']
+permissions:
+  contents: read
+jobs:
+  qualification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Fetch exact public source without credentials
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          cd source
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git 8e5734e251e475a9712cd860d54ff928217f9479
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 8e5734e251e475a9712cd860d54ff928217f9479
+          test "$(git rev-parse HEAD^{tree})" = 3c3083ba69573cdcafd0c92119afc53afc266f81
+          test -z "$(git status --porcelain)"
+      - name: Focused real compiler regression tests
+        working-directory: source
+        env:
+          RUST_MIN_STACK: '16777216'
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.85.1 --profile minimal
+          cargo +1.85.1 test --locked --test structural_ast_depth_cli --test source_control_admission
+          cargo +1.85.1 test --locked --lib actor_stack_bound
+      - name: Whole compiler suite
+        working-directory: source
+        env:
+          RUST_MIN_STACK: '16777216'
+        run: cargo +1.85.1 test --locked
