@@ -23,9 +23,10 @@ jobs:
             git -C "$dir" -c credential.helper= fetch --quiet --depth=1 "https://github.com/atto-lang/atto-source.$backend.git" "$sha"
             git -C "$dir" checkout --quiet --detach FETCH_HEAD
             test "$(git -C "$dir" rev-parse HEAD)" = "$sha"
-            for path in formal/PhysicalReceiptSettlement.smt2 formal/PhysicalReceiptSettlementMutations.smt2 formal/check-physical-receipt-settlement.mjs .github/workflows/physical-receipt-settlement-parity.yml; do
-              test "$(git -C "$dir" rev-parse "HEAD:$path")" = "$(git -C "$RUNNER_TEMP/rs" rev-parse "HEAD:$path")" 2>/dev/null || true
-            done
+            test "$(git -C "$dir" rev-parse HEAD:formal/PhysicalReceiptSettlement.smt2)" = 7373216e695ca7116bcfb949ce1fcd0f1d24eef7
+            test "$(git -C "$dir" rev-parse HEAD:formal/PhysicalReceiptSettlementMutations.smt2)" = 8bde3aa9ca6a5df5d788a7f84b396027177aa26e
+            test "$(git -C "$dir" rev-parse HEAD:formal/check-physical-receipt-settlement.mjs)" = 49a5318ef306e381b4e5a30d7db87f55427ded63
+            test "$(git -C "$dir" rev-parse HEAD:.github/workflows/physical-receipt-settlement-parity.yml)" = 2f0dbd52dc20b45da4aebf647303e4e1aa185123
             git -C "$dir" fsck --strict
             test -z "$(git -C "$dir" status --porcelain --untracked-files=all)"
             echo "PHYSICAL_RECEIPT_BACKEND_HEAD_VERIFIED $backend $sha"
