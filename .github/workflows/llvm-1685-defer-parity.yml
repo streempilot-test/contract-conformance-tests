@@ -1,0 +1,55 @@
+name: LLVM exact Java defer fixture parity
+on:
+  push:
+    branches: [ci/llvm-1685-java-defer-parity-dec05]
+permissions: {}
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Authenticate public LLVM source and Java fixture blobs
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          dir="$RUNNER_TEMP/llvm"
+          git init -q "$dir"
+          git -C "$dir" -c credential.helper= fetch --quiet --depth=1 https://github.com/atto-lang/atto-source.llvm.git f23571356e5bf9880a0e0e5d3b39877c1b9e8251
+          git -C "$dir" checkout -q --detach FETCH_HEAD
+          cd "$dir"
+          test "$(git rev-parse HEAD)" = f23571356e5bf9880a0e0e5d3b39877c1b9e8251
+          test "$(git rev-parse 'HEAD^{tree}')" = 7c200b9e64dd7645663a18d73676dfaf61182222
+          git fsck --strict
+          test "$(git hash-object contracts/v1/semantics/fixtures/native-defer-field-return.ores)" = 884d3bab58e0fc0a2f3c8b9f0be6ad10d3f0f082
+          test "$(git hash-object contracts/v1/semantics/fixtures/native-defer-lifo-cfg.ores)" = 4d13b8591a39034eedea676ca572aabd29ca3840
+          test "$(git hash-object contracts/v1/semantics/fixtures/native-try-finally-return-snapshot.ores)" = 1f1a0fc30fb79585ee3d89f855e94d0d55a2d67e
+          git log -1 --format='EXECUTED_EXACT_HEAD_TREE %H %T'
+      - name: Build native compiler and run six actual guests
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/llvm"
+          sudo apt-get update -qq
+          sudo apt-get install -y llvm-dev clang binutils
+          cmake -S . -B "$RUNNER_TEMP/build" -DBUILD_TESTING=OFF -DLLVM_DIR="$(llvm-config --cmakedir)" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc --parallel 2
+          compiler="$RUNNER_TEMP/build/oreslang-llvmc"
+          work="$RUNNER_TEMP/guests"
+          mkdir -p "$work"
+          for name in native-defer-field-return native-defer-lifo-cfg native-try-finally-return-snapshot; do
+            expected=42
+            if [[ "$name" = native-defer-lifo-cfg ]]; then expected=111; fi
+            "$compiler" "contracts/v1/semantics/fixtures/$name.ores" > "$work/$name.ll"
+            grep -q '^; ModuleID' "$work/$name.ll"
+            for opt in 0 2; do
+              clang -Wno-override-module "-O$opt" -x ir "$work/$name.ll" -o "$work/$name-$opt"
+              set +e
+              timeout 20 "$work/$name-$opt" > "$work/out" 2> "$work/err"
+              status=$?
+              set -e
+              test "$status" -eq "$expected"
+              test ! -s "$work/out"
+              test ! -s "$work/err"
+              echo "JAVA_DEFER_NATIVE_PASS $name O$opt exit=$status"
+            done
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
