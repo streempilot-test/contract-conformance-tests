@@ -1,0 +1,305 @@
+name: LLVM refreshed stack and lifecycle exact qualification
+on:
+  push:
+    branches: [ci/llvm-1826-refresh-dec05]
+permissions: {}
+jobs:
+  formal_and_harness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Authenticate exact public source tree
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          dir="$RUNNER_TEMP/llvm"
+          mkdir -p "$dir"
+          git -C "$dir" init -q
+          git -C "$dir" -c credential.helper= fetch --quiet --depth=1 https://github.com/atto-lang/atto-source.llvm.git d2cb9fc329673a35385aa984c28bdb6f53de3b7c
+          git -C "$dir" checkout --quiet --detach FETCH_HEAD
+          test "$(git -C "$dir" rev-parse HEAD)" = d2cb9fc329673a35385aa984c28bdb6f53de3b7c
+          test "$(git -C "$dir" rev-parse 'HEAD^{tree}')" = 91201eb7d38d8837525ed361a130b2e94070bafb
+          git -C "$dir" fsck --strict
+          test -z "$(git -C "$dir" status --porcelain --untracked-files=all)"
+          git -C "$dir" log -1 --format='EXECUTED_EXACT_HEAD_TREE %H %T'
+      - name: SMT and shared borrow harness
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/llvm"
+          export EXPECTED_HEAD=d2cb9fc329673a35385aa984c28bdb6f53de3b7c
+          export SOURCE_SHA=d2cb9fc329673a35385aa984c28bdb6f53de3b7c
+          test "$(git hash-object formal/MultiPoolReceiptGenerationBitvectors.smt2)" = a304f211dbf46185692f629d38199e687e493680
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          bash formal/replay_checked_atomic_refinement.sh
+          timeout 60 z3 -smt2 formal/MultiPoolReceiptGenerationBitvectors.smt2 > "$RUNNER_TEMP/generation.out" 2> "$RUNNER_TEMP/generation.err"
+          test ! -s "$RUNNER_TEMP/generation.err"
+          { for i in {1..10}; do echo unsat; done; for i in {1..6}; do echo sat; done; } | diff - "$RUNNER_TEMP/generation.out"
+          echo RECEIPT_GENERATION_BITVECTORS_PASS
+          node tests/borrow-admission-executable-v1.mjs --self-test
+          node --test tests/borrow-admission-output-v1.test.mjs tests/borrow-admission-harness-output.test.mjs
+          test -z "$(git status --porcelain --untracked-files=all)"
+      - name: Verify six actual generation formula mutations
+        run: |
+          cd "$RUNNER_TEMP/llvm"
+          set -euo pipefail
+          src=formal/MultiPoolReceiptGenerationBitvectors.smt2
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          expected=$(printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat)
+          solve() {
+            timeout 60 z3 -smt2 "$1" > "$work/out" 2> "$work/err"
+            test ! -s "$work/err"
+            test "$(wc -l < "$work/out")" -eq 16
+            test "$(grep -Ec '^(sat|unsat)$' "$work/out")" -eq 16
+          }
+          solve "$src"
+          test "$(cat "$work/out")" = "$expected"
+          mutate() {
+            local name=$1 old=$2 new=$3 obligation=$4
+            awk -v old="$old" -v new="$new" '
+              index($0,old) { p=index($0,old); tail=substr($0,p+length(old)); if(index(tail,old)) exit 3; $0=substr($0,1,p-1) new tail; count++ }
+              { print }
+              END { if(count!=1) exit 4 }
+            ' "$src" > "$work/mutant.smt2"
+            solve "$work/mutant.smt2"
+            test "$(sed -n "${obligation}p" "$work/out")" = sat
+            printf 'MUTATION_REJECTED %s obligation=%s\n' "$name" "$obligation"
+          }
+          mutate no_increment '(bvadd g (_ bv1 64))' 'g' 4
+          mutate no_token '(and a owner (= token g))' '(and a owner)' 6
+          mutate no_owner '(and a owner (= token g))' '(and a (= token g))' 10
+          mutate reserve_exhausted '(and (not a) (distinct g maxgen))' '(not a)' 9
+          mutate active_exhausted '(and (distinct g (_ bv0 64)) (=> a (distinct g maxgen)))' '(distinct g (_ bv0 64))' 4
+          mutate no_active '(and a owner (= token g))' '(and owner (= token g))' 9
+          printf '%s\n' RECEIPT_GENERATION_MUTATION_PASS
+      - name: Exhaustive lifecycle reference
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/llvm"
+          export EXPECTED_HEAD=d2cb9fc329673a35385aa984c28bdb6f53de3b7c
+          export SOURCE_SHA=d2cb9fc329673a35385aa984c28bdb6f53de3b7c
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          src=formal/actor-physical-lifecycle-trace-v1.mjs
+          test "$(git hash-object "$src")" = "$(git rev-parse "HEAD:$src")"
+          timeout 30 node "$src" --self-test > "$RUNNER_TEMP/lifecycle.json"
+          node --input-type=module - "$RUNNER_TEMP/lifecycle.json" <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const r=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
+          assert.equal(r.positive,9);
+          assert.equal(r.interleavings,3432);
+          assert.equal(r.mutations,20);
+          assert.equal(r.capacityOneAccepted,2);
+          assert.equal(r.capacityOneRejected,3430);
+          assert.equal(r.orderedGenerationAccepted,1);
+          assert.equal(r.orderedGenerationRejected,3431);
+          assert.deepEqual(r.detected,{"early_refund":"premature settlement","missing_unpin":"release before quiescence","missing_retire":"release before quiescence","missing_free":"physical backing still owned","stale_claim":"claim denied","wrong_carrier":"execution retirement denied","duplicate_settle":"unknown or settled receipt","duplicate_free":"invalid physical free","incomplete":"incomplete lifecycle","claim_after_close":"claim denied","overlapping_incarnation":"incarnation overlap or replay","stale_incarnation":"incarnation overlap or replay","peer_early_admission":"reservation denied","duplicate_unpin":"invalid pin retirement","duplicate_pin":"pin denied","unknown_field":"event schema mismatch","unknown_event":"invalid event","release_end_early":"physical backing still owned","empty_trace":"incomplete lifecycle","array_operation":"invalid event"});
+          console.log(JSON.stringify(r));
+          console.log('ACTOR_PHYSICAL_LIFECYCLE_REFERENCE_PASS');
+          JS
+          printf '%s\n' '{"capacity":1,"events":[{"op":"reserve","receipt":"r","actor":"a","generation":1,"units":1},{"op":"close","receipt":"r","reason":"rollback"},{"op":"release_begin","receipt":"r"},{"op":"release_end","receipt":"r"},{"op":"settle","receipt":"r"}]}' | node "$src"
+          if printf '%s\n' '{"capacity":1,"events":[]}' | node "$src"; then
+            echo 'Empty trace unexpectedly accepted' >&2
+            exit 1
+          fi
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='QUALIFIED_SOURCE_HEAD_TREE %H %T'
+  native_trace:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Authenticate exact public source tree
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          dir="$RUNNER_TEMP/llvm"
+          mkdir -p "$dir"
+          git -C "$dir" init -q
+          git -C "$dir" -c credential.helper= fetch --quiet --depth=1 https://github.com/atto-lang/atto-source.llvm.git d2cb9fc329673a35385aa984c28bdb6f53de3b7c
+          git -C "$dir" checkout --quiet --detach FETCH_HEAD
+          test "$(git -C "$dir" rev-parse HEAD)" = d2cb9fc329673a35385aa984c28bdb6f53de3b7c
+          test "$(git -C "$dir" rev-parse 'HEAD^{tree}')" = 91201eb7d38d8837525ed361a130b2e94070bafb
+          git -C "$dir" fsck --strict
+          test -z "$(git -C "$dir" status --porcelain --untracked-files=all)"
+          git -C "$dir" log -1 --format='EXECUTED_EXACT_HEAD_TREE %H %T'
+      - name: Native lifecycle traces GCC and Clang sanitizers
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/llvm"
+          export EXPECTED_HEAD=d2cb9fc329673a35385aa984c28bdb6f53de3b7c
+          export SOURCE_SHA=d2cb9fc329673a35385aa984c28bdb6f53de3b7c
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='QUALIFIED_HEAD_TREE %H %T'
+          inc="$RUNNER_TEMP/native-headers"
+          mkdir -p "$inc"
+          test "$(git hash-object 'src/main/cpp/oreslang/runtime/NativeSelectContinuationFence.hpp')" = "$(git rev-parse 'HEAD:src/main/cpp/oreslang/runtime/NativeSelectContinuationFence.hpp')"
+          cp 'src/main/cpp/oreslang/runtime/NativeSelectContinuationFence.hpp' "$inc/NativeSelectContinuationFence.hpp"
+          test "$(git hash-object 'src/main/cpp/oreslang/runtime/MultiPoolScopedAllocationV1.hpp')" = "$(git rev-parse 'HEAD:src/main/cpp/oreslang/runtime/MultiPoolScopedAllocationV1.hpp')"
+          cp 'src/main/cpp/oreslang/runtime/MultiPoolScopedAllocationV1.hpp' "$inc/MultiPoolScopedAllocationV1.hpp"
+          test "$(git hash-object 'src/main/cpp/oreslang/runtime/MultiPoolReservationLedgerV1.hpp')" = "$(git rev-parse 'HEAD:src/main/cpp/oreslang/runtime/MultiPoolReservationLedgerV1.hpp')"
+          cp 'src/main/cpp/oreslang/runtime/MultiPoolReservationLedgerV1.hpp' "$inc/MultiPoolReservationLedgerV1.hpp"
+          # Exact merged conformance #1319 fixture and checker correction from #1431; local headers from this head.
+          test "$(git hash-object 'verification/multi-pool-actual-refinement-v1/continuation_physical_trace.cpp')" = '18e6ea03c401bd714409f162f3260d1babc41843'
+          test "$(git hash-object 'formal/actor-physical-lifecycle-trace-v1.mjs')" = 'a4d2d665ec7349259f996c500fb5acb29062f7ba'
+          checker=formal/actor-physical-lifecycle-trace-v1.mjs
+          test "$(git hash-object "$checker")" = "$(git rev-parse "HEAD:$checker")"
+          test "$(git hash-object "verification/multi-pool-actual-refinement-v1/continuation_physical_trace.cpp")" = "$(git rev-parse "HEAD:verification/multi-pool-actual-refinement-v1/continuation_physical_trace.cpp")"
+          for profile in gcc sanitize; do
+            case "$profile" in gcc) cxx=g++; flags=(-O2);; sanitize) cxx=clang++; flags=(-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all);; esac
+            "$cxx" -std=c++20 -pthread -Wall -Wextra -Wpedantic -Werror "${flags[@]}" -I"$inc" "verification/multi-pool-actual-refinement-v1/continuation_physical_trace.cpp" -o "$RUNNER_TEMP/trace"
+            for mode in running queued migrate fail1 fail2; do
+              for round in {1..16}; do
+                timeout 15 "$RUNNER_TEMP/trace" "$mode" > "$RUNNER_TEMP/trace.json"
+                node "$checker" < "$RUNNER_TEMP/trace.json" > /dev/null
+              done
+              echo "OBSERVED_TRACE_PASS $profile $mode rounds=16"
+            done
+            "$RUNNER_TEMP/trace" migrate > "$RUNNER_TEMP/trace.json"
+            node --input-type=module - "$RUNNER_TEMP/trace.json" <<'JS' > "$RUNNER_TEMP/early.json"
+          import fs from 'node:fs';
+          const t=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
+          const settlement=t.events.pop();
+          t.events.splice(t.events.findIndex(e=>e.op==='release_begin'),0,settlement);
+          console.log(JSON.stringify(t));
+          JS
+            if node "$checker" < "$RUNNER_TEMP/early.json" > "$RUNNER_TEMP/bad.log" 2>&1; then exit 1; fi
+            grep -F 'Error: premature settlement' "$RUNNER_TEMP/bad.log"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          echo 'NATIVE_PHYSICAL_TRACE_PASS cases=160 mutations=2'
+  compiler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Authenticate exact public source tree
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          dir="$RUNNER_TEMP/llvm"
+          mkdir -p "$dir"
+          git -C "$dir" init -q
+          git -C "$dir" -c credential.helper= fetch --quiet --depth=1 https://github.com/atto-lang/atto-source.llvm.git d2cb9fc329673a35385aa984c28bdb6f53de3b7c
+          git -C "$dir" checkout --quiet --detach FETCH_HEAD
+          test "$(git -C "$dir" rev-parse HEAD)" = d2cb9fc329673a35385aa984c28bdb6f53de3b7c
+          test "$(git -C "$dir" rev-parse 'HEAD^{tree}')" = 91201eb7d38d8837525ed361a130b2e94070bafb
+          git -C "$dir" fsck --strict
+          test -z "$(git -C "$dir" status --porcelain --untracked-files=all)"
+          git -C "$dir" log -1 --format='EXECUTED_EXACT_HEAD_TREE %H %T'
+      - name: Actual compiler and explicit legacy borrow guests
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/llvm"
+          export EXPECTED_HEAD=d2cb9fc329673a35385aa984c28bdb6f53de3b7c
+          export SOURCE_SHA=d2cb9fc329673a35385aa984c28bdb6f53de3b7c
+          set -euo pipefail
+          export PYTHONDONTWRITEBYTECODE=1
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git rev-parse HEAD:tests/borrow-admission-executable-v1.mjs)" = d3dff47c7238574d7f6822aed25405337b75cf19
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          sudo apt-get update -qq
+          sudo apt-get install -y llvm-dev clang binutils
+          cmake -S . -B "$RUNNER_TEMP/build" -DBUILD_TESTING=OFF -DLLVM_DIR="$(llvm-config --cmakedir)" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc --parallel 2
+          export COMPILER="$RUNNER_TEMP/build/oreslang-llvmc"
+          cat > "$RUNNER_TEMP/adapter" <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          [[ "$#" == 3 && "$3" == explicit-legacy && "$2" == *.ores ]] || exit 2
+          case "$1" in
+            compile) exec "$COMPILER" "$2";;
+            execute)
+              work=$(mktemp -d "$PWD/guest-work.XXXXXXXX")
+              trap 'rm -rf "$work"' EXIT
+              "$COMPILER" "$2" > "$work/guest.ll"
+              grep -q '^; ModuleID' "$work/guest.ll"
+              clang -Wno-override-module -O2 -x ir "$work/guest.ll" -o "$work/guest"
+              "$work/guest";;
+            *) exit 2;;
+          esac
+          SH
+          chmod 700 "$RUNNER_TEMP/adapter"
+          node tests/borrow-admission-executable-v1.mjs --self-test
+          node tests/borrow-admission-executable-v1.mjs explicit-legacy "$RUNNER_TEMP/adapter"
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          git status --porcelain --untracked-files=all
+          test -z "$(git status --porcelain --untracked-files=all)"
+          echo LLVM_LEGACY_BORROW_PASS
+      - name: Native syntax CTest
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/llvm"
+          export EXPECTED_HEAD=d2cb9fc329673a35385aa984c28bdb6f53de3b7c
+          export SOURCE_SHA=d2cb9fc329673a35385aa984c28bdb6f53de3b7c
+          # Reconfigure with tests enabled for the registered syntax gate.
+          cmake -S . -B "$RUNNER_TEMP/build" -DBUILD_TESTING=ON -DLLVM_DIR="$(llvm-config --cmakedir)" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc oreslang-no-gc-ir-audit-build --parallel 2
+          ctest --test-dir "$RUNNER_TEMP/build" --output-on-failure --no-tests=error -R '^native_atto_parity_syntax$'
+
+  lifecycle_pr:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Authenticate exact public source tree
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          dir="$RUNNER_TEMP/llvm"
+          mkdir -p "$dir"
+          git -C "$dir" init -q
+          git -C "$dir" -c credential.helper= fetch --quiet --depth=1 https://github.com/atto-lang/atto-source.llvm.git c2e9decd0e9e23d87cae1ab07c971a69f469756e
+          git -C "$dir" checkout --quiet --detach FETCH_HEAD
+          test "$(git -C "$dir" rev-parse HEAD)" = c2e9decd0e9e23d87cae1ab07c971a69f469756e
+          test "$(git -C "$dir" rev-parse 'HEAD^{tree}')" = 50fde6fdc09f1fd5cabdfd33750e9020f3b59100
+          git -C "$dir" fsck --strict
+          test -z "$(git -C "$dir" status --porcelain --untracked-files=all)"
+          git -C "$dir" log -1 --format='EXECUTED_EXACT_HEAD_TREE %H %T'
+      - name: Native lifecycle traces GCC and Clang sanitizers
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/llvm"
+          export EXPECTED_HEAD=c2e9decd0e9e23d87cae1ab07c971a69f469756e
+          export SOURCE_SHA=c2e9decd0e9e23d87cae1ab07c971a69f469756e
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='QUALIFIED_HEAD_TREE %H %T'
+          inc="$RUNNER_TEMP/native-headers"
+          mkdir -p "$inc"
+          test "$(git hash-object 'src/main/cpp/oreslang/runtime/NativeSelectContinuationFence.hpp')" = "$(git rev-parse 'HEAD:src/main/cpp/oreslang/runtime/NativeSelectContinuationFence.hpp')"
+          cp 'src/main/cpp/oreslang/runtime/NativeSelectContinuationFence.hpp' "$inc/NativeSelectContinuationFence.hpp"
+          test "$(git hash-object 'src/main/cpp/oreslang/runtime/MultiPoolScopedAllocationV1.hpp')" = "$(git rev-parse 'HEAD:src/main/cpp/oreslang/runtime/MultiPoolScopedAllocationV1.hpp')"
+          cp 'src/main/cpp/oreslang/runtime/MultiPoolScopedAllocationV1.hpp' "$inc/MultiPoolScopedAllocationV1.hpp"
+          test "$(git hash-object 'src/main/cpp/oreslang/runtime/MultiPoolReservationLedgerV1.hpp')" = "$(git rev-parse 'HEAD:src/main/cpp/oreslang/runtime/MultiPoolReservationLedgerV1.hpp')"
+          cp 'src/main/cpp/oreslang/runtime/MultiPoolReservationLedgerV1.hpp' "$inc/MultiPoolReservationLedgerV1.hpp"
+          # Exact merged conformance #1319 fixture and checker correction from #1431; local headers from this head.
+          test "$(git hash-object 'verification/multi-pool-actual-refinement-v1/continuation_physical_trace.cpp')" = '18e6ea03c401bd714409f162f3260d1babc41843'
+          test "$(git hash-object 'formal/actor-physical-lifecycle-trace-v1.mjs')" = 'a4d2d665ec7349259f996c500fb5acb29062f7ba'
+          checker=formal/actor-physical-lifecycle-trace-v1.mjs
+          test "$(git hash-object "$checker")" = "$(git rev-parse "HEAD:$checker")"
+          test "$(git hash-object "verification/multi-pool-actual-refinement-v1/continuation_physical_trace.cpp")" = "$(git rev-parse "HEAD:verification/multi-pool-actual-refinement-v1/continuation_physical_trace.cpp")"
+          for profile in gcc sanitize; do
+            case "$profile" in gcc) cxx=g++; flags=(-O2);; sanitize) cxx=clang++; flags=(-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all);; esac
+            "$cxx" -std=c++20 -pthread -Wall -Wextra -Wpedantic -Werror "${flags[@]}" -I"$inc" "verification/multi-pool-actual-refinement-v1/continuation_physical_trace.cpp" -o "$RUNNER_TEMP/trace"
+            for mode in running queued migrate fail1 fail2; do
+              for round in {1..16}; do
+                timeout 15 "$RUNNER_TEMP/trace" "$mode" > "$RUNNER_TEMP/trace.json"
+                node "$checker" < "$RUNNER_TEMP/trace.json" > /dev/null
+              done
+              echo "OBSERVED_TRACE_PASS $profile $mode rounds=16"
+            done
+            "$RUNNER_TEMP/trace" migrate > "$RUNNER_TEMP/trace.json"
+            node --input-type=module - "$RUNNER_TEMP/trace.json" <<'JS' > "$RUNNER_TEMP/early.json"
+          import fs from 'node:fs';
+          const t=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
+          const settlement=t.events.pop();
+          t.events.splice(t.events.findIndex(e=>e.op==='release_begin'),0,settlement);
+          console.log(JSON.stringify(t));
+          JS
+            if node "$checker" < "$RUNNER_TEMP/early.json" > "$RUNNER_TEMP/bad.log" 2>&1; then exit 1; fi
+            grep -F 'Error: premature settlement' "$RUNNER_TEMP/bad.log"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          echo 'NATIVE_PHYSICAL_TRACE_PASS cases=160 mutations=2'
