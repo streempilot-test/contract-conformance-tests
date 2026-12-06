@@ -1,0 +1,52 @@
+name: Rust Ref32 exact public source qualification
+on:
+  push:
+    branches: ['ci/rs-ref32-502-dec05']
+permissions:
+  contents: read
+jobs:
+  qualification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Fetch exact public source without credentials
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          cd source
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git 7a2a03c6e3b054ed6fda24e60133e8eafc9d24f8
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 7a2a03c6e3b054ed6fda24e60133e8eafc9d24f8
+          test "$(git rev-parse HEAD^{tree})" = 832949c321de339c23de57638da241086d911e7d
+          test "$(git hash-object src/control_ref32.rs)" = aef0b2f1e23fc9080ac67f53297b0abcdd5201bb
+          test "$(git hash-object src/ref_layout.rs)" = c9f973a85d38e23c20dbd40689882681933fa003
+          test "$(git hash-object src/lib.rs)" = 45379478d183d88f4c82e7c13a04c27af82c7870
+          test "$(git hash-object formal/ref32_fixed_profiles.smt2)" = aab622ca1ece5ca9059325ac4e57b363ef601e3d
+          test "$(git hash-object formal/ref32_fixed_profiles.expected)" = f2801d1a3b63f0923bafea91a6d0eaca363cc92c
+          test "$(git hash-object tests/hybrid_memory_compiler_admission.rs)" = ff71a570909ccb01d68b71e94f7376cdfc96f58c
+          test "$(git hash-object tests/fixtures/hybrid_memory_node_graph.atto)" = d472cccb3da24ee8f9fed44f99c1c7742d3240de
+          test -z "$(git status --porcelain)"
+      - name: Reference SMT and native Rust codec tests
+        working-directory: source
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          timeout 90s z3 -smt2 formal/ref32_fixed_profiles.smt2 > "$RUNNER_TEMP/ref32.out" 2> "$RUNNER_TEMP/ref32.err"
+          test ! -s "$RUNNER_TEMP/ref32.err"
+          diff -u formal/ref32_fixed_profiles.expected "$RUNNER_TEMP/ref32.out"
+          cat "$RUNNER_TEMP/ref32.out"
+          rustup toolchain install 1.85.1 --profile minimal
+          for opt in 0 3; do
+            for name in ref_layout control_ref32; do
+              rustc +1.85.1 --edition=2021 --test -D warnings -C opt-level="$opt" "src/$name.rs" -o "$RUNNER_TEMP/$name"
+              "$RUNNER_TEMP/$name" --nocapture
+            done
+          done
+      - name: Real compiler admission and existing actor memory contract
+        working-directory: source
+        env:
+          RUST_MIN_STACK: '16777216'
+        run: cargo +1.85.1 test --locked --test hybrid_memory_compiler_admission --test actor_memory_contract
