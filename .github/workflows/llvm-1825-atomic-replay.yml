@@ -1,0 +1,51 @@
+name: LLVM 1825 exact checked atomic reference and policy
+on:
+  push:
+    branches: [ci/llvm-1825-atomic-replay-dec05]
+permissions: {}
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact public LLVM commit without credentials
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          dir="$RUNNER_TEMP/llvm"
+          mkdir -p "$dir"
+          git -C "$dir" init -q
+          git -C "$dir" -c credential.helper= fetch --quiet --depth=1 https://github.com/atto-lang/atto-source.llvm.git fb31f3b3fe2f622d41c046148742b2bb4cbbc488
+          git -C "$dir" checkout --quiet --detach FETCH_HEAD
+          test "$(git -C "$dir" rev-parse HEAD)" = fb31f3b3fe2f622d41c046148742b2bb4cbbc488
+          test "$(git -C "$dir" rev-parse 'HEAD^{tree}')" = 842e7875c54d41fc84914cc14d2de1205921377f
+          test "$(git -C "$dir" rev-parse HEAD:formal/checked_atomic_refinement.smt2)" = 6bae04ccafadefbf58a038a30fbefcfb2f6cb0fe
+          test "$(git -C "$dir" rev-parse HEAD:formal/replay_checked_atomic_refinement.sh)" = 9a6436e8eda057b2f45441db6b5c7a12b679c7b4
+          test "$(git -C "$dir" rev-parse HEAD:.github/workflows/checked-atomic-sc-reference.yml)" = c1cba38c012ca59d6f3732e97f05a81abc0f64ba
+          test ! -e "$dir/formal/replay_checked_atomic_refinement.py"
+          git -C "$dir" fsck --strict
+          git -C "$dir" log -1 --format='EXECUTED_EXACT_HEAD_TREE %H %T'
+      - name: Solve full-width model and exercise actual replay
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          cd "$RUNNER_TEMP/llvm"
+          bash -n formal/replay_checked_atomic_refinement.sh
+          bash formal/replay_checked_atomic_refinement.sh | tee "$RUNNER_TEMP/atomic.log"
+          grep -Fx 'CHECKED_ATOMIC_REFINEMENT_PASS 10 UNSAT 5 SAT' "$RUNNER_TEMP/atomic.log"
+          test -z "$(git status --porcelain --untracked-files=all)"
+      - name: Execute both repository policy tests and full tracked-tree gates
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/llvm"
+          rustc --version
+          rustc --edition=2021 -D warnings --test tools/check_no_python.rs -o "$RUNNER_TEMP/policy1-tests"
+          "$RUNNER_TEMP/policy1-tests"
+          rustc --edition=2021 -D warnings tools/check_no_python.rs -o "$RUNNER_TEMP/policy1"
+          "$RUNNER_TEMP/policy1" .
+          rustc --edition=2021 -D warnings --test tools/no-python-check/src/main.rs -o "$RUNNER_TEMP/policy2-tests"
+          "$RUNNER_TEMP/policy2-tests"
+          rustc --edition=2021 -D warnings tools/no-python-check/src/main.rs -o "$RUNNER_TEMP/policy2"
+          "$RUNNER_TEMP/policy2" .
+          test -z "$(git status --porcelain --untracked-files=all)"
