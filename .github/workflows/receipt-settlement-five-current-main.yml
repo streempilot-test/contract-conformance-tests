@@ -1,0 +1,57 @@
+name: Current-main physical receipt settlement five-backend and Java runtime qualification
+on:
+  push:
+    branches: [ci/receipt-settlement-current-main-five-backends-20261206]
+permissions: {}
+jobs:
+  formal-and-java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - name: Fetch five exact public current-main candidate heads and authenticate shared proof blobs
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          for spec in \
+            "java 48107257c8154d4eac05fc9ccfe0450caafc5679" \
+            "rs 34e38fdc81ff4d575cb66b4f51b3f7440f2ff8d9" \
+            "llvm 7293388ee9fc8782e923c536f2f4a3f8e90110ef" \
+            "wasm a29e4bac9193a20deb51d8c465548f9b4c86fb40" \
+            "js 2dd16b676ac5f71814115f93fb6fa7b9fc8a01f8"; do
+            read -r backend sha <<< "$spec"
+            dir="$RUNNER_TEMP/$backend"; mkdir -p "$dir"; git -C "$dir" init -q
+            git -C "$dir" -c credential.helper= fetch --quiet --depth=1 "https://github.com/atto-lang/atto-source.$backend.git" "$sha"
+            git -C "$dir" checkout --quiet --detach FETCH_HEAD
+            test "$(git -C "$dir" rev-parse HEAD)" = "$sha"
+            test "$(git -C "$dir" rev-parse HEAD:formal/PhysicalReceiptSettlement.smt2)" = 7373216e695ca7116bcfb949ce1fcd0f1d24eef7
+            test "$(git -C "$dir" rev-parse HEAD:formal/PhysicalReceiptSettlementMutations.smt2)" = 8bde3aa9ca6a5df5d788a7f84b396027177aa26e
+            test "$(git -C "$dir" rev-parse HEAD:formal/check-physical-receipt-settlement.mjs)" = 49a5318ef306e381b4e5a30d7db87f55427ded63
+            test "$(git -C "$dir" rev-parse HEAD:.github/workflows/physical-receipt-settlement-parity.yml)" = 2f0dbd52dc20b45da4aebf647303e4e1aa185123
+            git -C "$dir" fsck --strict
+            test -z "$(git -C "$dir" status --porcelain --untracked-files=all)"
+            echo "CURRENT_MAIN_PHYSICAL_RECEIPT_HEAD_VERIFIED $backend $sha"
+          done
+      - name: Execute canonical Z3 proof, companion controls and eight deliberate mutations
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          cd "$RUNNER_TEMP/rs"
+          timeout 90s node formal/check-physical-receipt-settlement.mjs | tee "$RUNNER_TEMP/receipt.log"
+          grep -Fx 'PHYSICAL_RECEIPT_PARITY_PASS obligations=15 controls=5 mutations=8 scope=abstract_only' "$RUNNER_TEMP/receipt.log"
+      - name: Set up GraalVM JDK 25
+        uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          version: '25.3'
+          java-version: '25'
+          distribution: 'graalvm'
+          github-token: ${{ github.token }}
+      - name: Execute actual Java physical receipt and Task DONE scheduler regressions
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/java"
+          mvn -B -ntp -Dores.runtime.carriers=native -Dtest=TaskOwnedLeasesTest,OresSchedulerTest -DfailIfNoTests=true test
+          grep -R 'failures="0"' target/surefire-reports/TEST-dev.oreslang.runtime.TaskOwnedLeasesTest.xml
+          grep -R 'errors="0"' target/surefire-reports/TEST-dev.oreslang.runtime.TaskOwnedLeasesTest.xml
+          grep -R 'earlyPhysicalFailuresAreBoundedButNeverSilentlyDiscarded' target/surefire-reports/TEST-dev.oreslang.runtime.TaskOwnedLeasesTest.xml
+          grep -R 'earlyFailureBeforeGuestReturnCannotProduceCleanTaskDone' target/surefire-reports/TEST-dev.oreslang.runtime.TaskOwnedLeasesTest.xml
