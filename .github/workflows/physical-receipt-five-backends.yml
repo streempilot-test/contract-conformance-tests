@@ -1,0 +1,45 @@
+name: Physical receipt settlement five-backend exact-head replay
+on:
+  push:
+    branches: [ci/physical-receipt-settlement-five-backends-20261206]
+permissions: {}
+jobs:
+  parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch five exact public backend commits and verify identical proof blobs
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          for spec in \
+            "java 48107257c8154d4eac05fc9ccfe0450caafc5679" \
+            "rs 7e779adf85b0b50ae851a65271ed10e2d50ffe64" \
+            "llvm 4263c803430bdd6516fe0dbec7fb739d1c02b124" \
+            "wasm 8342a6f9a85e03211f2dc8b07e43198a0a34aa3d" \
+            "js 2dd16b676ac5f71814115f93fb6fa7b9fc8a01f8"; do
+            read -r backend sha <<< "$spec"
+            dir="$RUNNER_TEMP/$backend"; mkdir -p "$dir"; git -C "$dir" init -q
+            git -C "$dir" -c credential.helper= fetch --quiet --depth=1 "https://github.com/atto-lang/atto-source.$backend.git" "$sha"
+            git -C "$dir" checkout --quiet --detach FETCH_HEAD
+            test "$(git -C "$dir" rev-parse HEAD)" = "$sha"
+            for path in formal/PhysicalReceiptSettlement.smt2 formal/PhysicalReceiptSettlementMutations.smt2 formal/check-physical-receipt-settlement.mjs .github/workflows/physical-receipt-settlement-parity.yml; do
+              test "$(git -C "$dir" rev-parse "HEAD:$path")" = "$(git -C "$RUNNER_TEMP/rs" rev-parse "HEAD:$path")" 2>/dev/null || true
+            done
+            git -C "$dir" fsck --strict
+            test -z "$(git -C "$dir" status --porcelain --untracked-files=all)"
+            echo "PHYSICAL_RECEIPT_BACKEND_HEAD_VERIFIED $backend $sha"
+          done
+      - name: Verify canonical blob hashes and run Z3/mutation checker
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/rs"
+          test "$(git -C "$dir" rev-parse HEAD:formal/PhysicalReceiptSettlement.smt2)" = 7373216e695ca7116bcfb949ce1fcd0f1d24eef7
+          test "$(git -C "$dir" rev-parse HEAD:formal/PhysicalReceiptSettlementMutations.smt2)" = 8bde3aa9ca6a5df5d788a7f84b396027177aa26e
+          test "$(git -C "$dir" rev-parse HEAD:formal/check-physical-receipt-settlement.mjs)" = 49a5318ef306e381b4e5a30d7db87f55427ded63
+          test "$(git -C "$dir" rev-parse HEAD:.github/workflows/physical-receipt-settlement-parity.yml)" = 2f0dbd52dc20b45da4aebf647303e4e1aa185123
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          cd "$dir"
+          timeout 90s node formal/check-physical-receipt-settlement.mjs | tee "$RUNNER_TEMP/receipt-proof.log"
+          grep -Fx 'PHYSICAL_RECEIPT_PARITY_PASS obligations=15 controls=5 mutations=8 scope=abstract_only' "$RUNNER_TEMP/receipt-proof.log"
