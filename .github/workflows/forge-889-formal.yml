@@ -1,0 +1,61 @@
+name: Forge receipt admission and checked atomic refinement exact-head
+on:
+  push:
+    branches: [ci/forge-889-receipt-atomic-refinement-20261206]
+permissions: {}
+jobs:
+  formal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch exact Forge stack head and authenticate source blobs
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          dir="$RUNNER_TEMP/forge"; mkdir -p "$dir"; git -C "$dir" init -q
+          git -C "$dir" -c credential.helper= fetch --quiet --depth=1 https://github.com/atto-lang/atto-source.forge.git 7fda29cf2740bc5b1599eb3ead9e6302699c9e82
+          git -C "$dir" checkout --quiet --detach FETCH_HEAD
+          test "$(git -C "$dir" rev-parse HEAD)" = 7fda29cf2740bc5b1599eb3ead9e6302699c9e82
+          verify() { test "$(git -C "$dir" rev-parse "HEAD:$1")" = "$2"; }
+          verify formal/ReceiptAdmissionRetirementReference.mjs f214231cd3337c4e0c6ab4a2807337e9afbcb70c
+          verify .github/workflows/receipt-admission-retirement-reference.yml 7c4d2f27398bcde0ead12477a1792f21bb76ff72
+          verify formal/checked_atomic_refinement.smt2 6bae04ccafadefbf58a038a30fbefcfb2f6cb0fe
+          verify formal/replay_checked_atomic_refinement.py 77d5ceb3f011a7c1770bcb58bc0b84fd9d366437
+          verify .github/workflows/checked-atomic-refinement.yml 6d66399c952097001e019ed4588ebca28f05d595
+          verify include/atto/checked_i64.hpp 856e554994591f73ee4d74d10385c1e39d9d42f8
+          verify include/atto/checked_atomic_i64_v1.hpp 43347bf36f7a9e8577dc880a21698da7797387ab
+          git -C "$dir" fsck --strict
+          test -z "$(git -C "$dir" status --porcelain --untracked-files=all)"
+          git -C "$dir" log -1 --format='EXECUTED_EXACT_HEAD_TREE %H %T'
+      - name: Execute exhaustive three-receipt state model and six mutations
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/forge"
+          node formal/ReceiptAdmissionRetirementReference.mjs > "$RUNNER_TEMP/receipt.json"
+          node --input-type=module - "$RUNNER_TEMP/receipt.json" <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const r=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
+          assert.equal(r.scope,'three receipts; atomic admission and retirement');
+          assert.deepEqual(r.baseline,{states:1071,edges:3733,stutters:1572,publishedStates:343,dead:0});
+          assert.deepEqual(Object.fromEntries(Object.entries(r.mutations).map(([k,v])=>[k,v.violation])),{
+            'late-admit':'admission after retirement',
+            'drop-early':'incorrect failure accounting',
+            'snapshot-double':'incorrect failure accounting',
+            'duplicate-count':'incorrect failure accounting',
+            'lost-snapshot':'snapshot lost admitted receipt',
+            'early-publish':'publication before completion'
+          });
+          for(const v of Object.values(r.mutations))assert.ok(v.witness.length>1);
+          console.log('RECEIPT_RETIREMENT_PASS states=1071 edges=3733 mutations=6');
+          JS
+      - name: Execute full-width checked atomic SMT proof in normal and optimized Python
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          cd "$RUNNER_TEMP/forge"
+          python3 formal/replay_checked_atomic_refinement.py | tee "$RUNNER_TEMP/atomic-normal.log"
+          python3 -O formal/replay_checked_atomic_refinement.py | tee "$RUNNER_TEMP/atomic-opt.log"
+          grep -Fx 'CHECKED_ATOMIC_REFINEMENT_PASS 10 UNSAT 5 SAT' "$RUNNER_TEMP/atomic-normal.log"
+          grep -Fx 'CHECKED_ATOMIC_REFINEMENT_PASS 10 UNSAT 5 SAT' "$RUNNER_TEMP/atomic-opt.log"
