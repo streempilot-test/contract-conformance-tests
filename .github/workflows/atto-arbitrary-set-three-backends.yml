@@ -1,0 +1,50 @@
+name: Three-backend arbitrary pool-set qualification
+on:
+  pull_request:
+    paths: ['.github/workflows/atto-arbitrary-set-three-backends.yml']
+permissions: {}
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Install solver
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3 libz3-4
+      - name: Verify three exact public backend heads
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          for spec in \
+            'net 84bae54caae91cb4c05eaf59f7832267f4dca211' \
+            'cranelift fa17698aed27170821a527ccd31e44ed53dffce7' \
+            'js 3c64717a86a319a67e676477984acb240b54b4b1'; do
+            set -- $spec
+            backend="$1"; sha="$2"
+            dir="$RUNNER_TEMP/$backend"
+            git init -q "$dir"
+            (
+              cd "$dir"
+              git -c credential.helper= fetch --quiet --depth=1 "https://github.com/atto-lang/atto-source.$backend.git" "$sha"
+              git checkout --quiet --detach FETCH_HEAD
+              test "$(git rev-parse HEAD)" = "$sha"
+              test "$(git hash-object formal/MultiPoolArbitrarySet.smt2)" = ba3f00b6da2c32a07af89ec0ffe446e5dd4afd78
+              test "$(git hash-object formal/verify_multi_pool_arbitrary_set.py)" = a434ab347f6a83fc20747ff7d121f07b941c5dc9
+              test "$(git hash-object .github/workflows/multi-pool-arbitrary-set.yml)" = 5bcba82e2e85f02de2ae05186c94b142f4ba03c6
+              git log -1 --format='SOURCE_HEAD_TREE %H %T'
+              timeout 90s z3 -smt2 formal/MultiPoolArbitrarySet.smt2 2> "$RUNNER_TEMP/$backend.err" | tee "$RUNNER_TEMP/$backend.out"
+              test ! -s "$RUNNER_TEMP/$backend.err"
+              { for i in {1..11}; do echo unsat; done; for i in {1..4}; do echo sat; done; } | diff - "$RUNNER_TEMP/$backend.out"
+              python3 formal/verify_multi_pool_arbitrary_set.py | tee "$RUNNER_TEMP/$backend.mutants"
+              for item in empty-selection reserve-capacity release-underflow unselected-update negative-amount; do
+                grep -Fx "ARBITRARY_SET_MUTANT_DETECTED $item" "$RUNNER_TEMP/$backend.mutants"
+              done
+              grep -Eq '^ARBITRARY_SET_SOLVER_VERSION [0-9.]+$' "$RUNNER_TEMP/$backend.mutants"
+              grep -Fx 'ARBITRARY_SET_VERIFICATION_PASS queries=15 mutants=5' "$RUNNER_TEMP/$backend.mutants"
+              echo "ARBITRARY_SET_BACKEND_PASS $backend $sha"
+              test -z "$(git status --porcelain --untracked-files=all)"
+            )
+          done
