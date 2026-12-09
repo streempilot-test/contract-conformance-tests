@@ -1,0 +1,37 @@
+name: JS arbitrary-set Rust verifier qualification
+on:
+  pull_request:
+    paths: ['.github/workflows/js-arbitrary-set-rust-verifier.yml']
+permissions: {}
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact public JS backend candidate
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          git init -q "$RUNNER_TEMP/js-src"
+          cd "$RUNNER_TEMP/js-src"
+          git -c credential.helper= fetch --quiet --depth=1 https://github.com/atto-lang/atto-source.js.git e4e6a3e298b8df004792a920a46c3ec9a20b9959
+          git checkout --quiet --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = e4e6a3e298b8df004792a920a46c3ec9a20b9959
+          test "$(git hash-object formal/MultiPoolArbitrarySet.smt2)" = ba3f00b6da2c32a07af89ec0ffe446e5dd4afd78
+          test "$(git hash-object formal/verify_multi_pool_arbitrary_set.rs)" = 1134842af5c7edf5a1cfcd76e93d8f1868f35244
+          test "$(git hash-object .github/workflows/multi-pool-arbitrary-set.yml)" = c83df9e86139210bf247e4cc663d88a0cde7005e
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          timeout 90s z3 -smt2 formal/MultiPoolArbitrarySet.smt2 2> "$RUNNER_TEMP/z3.err" | tee "$RUNNER_TEMP/z3.out"
+          test ! -s "$RUNNER_TEMP/z3.err"
+          { for i in {1..11}; do echo unsat; done; for i in {1..4}; do echo sat; done; } | diff - "$RUNNER_TEMP/z3.out"
+          rustc --version
+          rustc --edition=2021 -D warnings formal/verify_multi_pool_arbitrary_set.rs -o "$RUNNER_TEMP/verify-multi-pool"
+          timeout 90s "$RUNNER_TEMP/verify-multi-pool" | tee "$RUNNER_TEMP/verifier.out"
+          for item in empty-selection reserve-capacity release-underflow unselected-update negative-amount; do
+            grep -Fx "ARBITRARY_SET_MUTANT_DETECTED $item" "$RUNNER_TEMP/verifier.out"
+          done
+          grep -Fx 'ARBITRARY_SET_VERIFICATION_PASS queries=15 mutants=5' "$RUNNER_TEMP/verifier.out"
+          test -z "$(git status --porcelain --untracked-files=all)"
