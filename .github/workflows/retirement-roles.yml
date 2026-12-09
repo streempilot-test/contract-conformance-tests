@@ -1,0 +1,103 @@
+name: Retirement roles native and Java
+on:
+  push:
+    branches: [ci/retirement-roles-1620-1232-20261205]
+  pull_request:
+    paths: ['.github/workflows/retirement-roles.yml']
+permissions:
+  contents: read
+jobs:
+  llvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Exact native CTest and sanitizer
+        run: |
+          set -euo pipefail
+          git init source
+          GIT_TERMINAL_PROMPT=0 git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git a3e9903683840263629d24ce32536944775267f6
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = a3e9903683840263629d24ce32536944775267f6
+          test "$(git hash-object src/main/cpp/oreslang/runtime/TaskContinuationGate.hpp)" = ea140b4750a3da0ee6a80faa4731ff2b590b6185
+          test "$(git hash-object tests/native_task_continuation_gate_test.cpp)" = b2fdbe624ded2254ef81c4e7c50f1e33bcb41f33
+          test "$(git hash-object src/main/cpp/oreslang/runtime/TaskCancellation.hpp)" = 252d0246b0b69f1a0ebc8d985fea2e4713502904
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          sudo apt-get update
+          sudo apt-get install -y llvm-dev
+          for mode in plain address thread; do
+            flags="-O1 -g"
+            if [ "$mode" = address ]; then flags="$flags -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"; fi
+            if [ "$mode" = thread ]; then flags="$flags -fsanitize=thread -fno-omit-frame-pointer"; fi
+            cmake -S . -B "$RUNNER_TEMP/build-$mode" -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$flags"
+            cmake --build "$RUNNER_TEMP/build-$mode" --target oreslang-native-task-continuation-gate-test -j2
+            export TSAN_OPTIONS=halt_on_error=1:exitcode=66
+            ctest --test-dir "$RUNNER_TEMP/build-$mode" -R '^native_task_continuation_cancel_ready_races$' --output-on-failure --no-tests=error -V | tee "$RUNNER_TEMP/ctest-$mode.out"
+            grep 'NATIVE_TASK_CONTINUATION_GATE_PASS' "$RUNNER_TEMP/ctest-$mode.out"
+            echo "RETIREMENT_NATIVE_PASS $mode"
+          done
+          git diff --exit-code HEAD --
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Exact Java main
+        run: |
+          set -euo pipefail
+          git init source
+          GIT_TERMINAL_PROMPT=0 git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git 28d58be62721c51b5d65a6d68a63601bb489bb0c
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 28d58be62721c51b5d65a6d68a63601bb489bb0c
+          test "$(git hash-object src/main/java/dev/oreslang/runtime/TaskHandle.java)" = d314c5d8d4d96decdbb75696d123061b770c79dc
+          test "$(git hash-object src/test/java/dev/oreslang/runtime/TaskHandleTest.java)" = a0e3b642e89e8e5a966a61653a8d8c9f6b1645b7
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          version: '25.3'
+          java-version: '25'
+          distribution: graalvm
+      - name: Real task lifecycle suites
+        working-directory: source
+        run: |
+          set -euo pipefail
+          mvn -B -ntp -DskipTests test-compile
+          rm -rf target/surefire-reports
+          mvn -B -ntp -DfailIfNoTests=true '-Dtest=TaskHandleTest,TaskCancellationTest' surefire:test
+          python3 - <<'PY'
+          import glob,xml.etree.ElementTree as ET
+          cases=[c for p in glob.glob("target/surefire-reports/TEST-*.xml") for c in ET.parse(p).getroot().iter("testcase")]
+          names={c.attrib["name"] for c in cases}
+          required={"successHasQuiescentOutcome","completedTaskCannotBeRewrittenByLateCancellation","retiredAuthorityDoesNotRetainOrInvokeOldSubscriptions","retiredTokenClosesLateSubscriptionsAndCannotBeCancelledAgain","runningTaskCancellationCannotPublishDoneBeforePhysicalExit"}
+          assert required <= names and len(cases)>=70
+          assert all(c.find(x) is None for c in cases for x in ("failure","error","skipped"))
+          print("RETIREMENT_JAVA_PASS",len(cases))
+          PY
+          git diff --exit-code HEAD --
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Exact retirement role model
+        run: |
+          set -euo pipefail
+          git init source
+          GIT_TERMINAL_PROMPT=0 git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git e0dd9f95969b1775dae0962e672f21d5ed646470
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = e0dd9f95969b1775dae0962e672f21d5ed646470
+          test "$(git hash-object formal/RetirementRoleSeparation.smt2)" = 0e3c0d7e83175992e4fafc7c22769836cc76b39a
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 --version
+          timeout 60s z3 -smt2 formal/RetirementRoleSeparation.smt2 2> "$RUNNER_TEMP/proof.err" | tee "$RUNNER_TEMP/proof.out"
+          test ! -s "$RUNNER_TEMP/proof.err"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          labels=["normal retirement preserves success UNSAT","retirement revokes unclaimed wait UNSAT","inactive resume denied UNSAT","claimed frame retains finish authority UNSAT","exhausted live registration denied UNSAT","exhaustion cannot suppress retired wait revocation UNSAT","valid active resume SAT","claimed cancellation finish SAT","mutant discards native revocation on retirement SAT","mutant normal retirement rewrites settled result SAT"]
+          expected=[v for l in labels for v in (l,l.split()[-1].lower())]
+          assert (Path(os.environ["RUNNER_TEMP"])/"proof.out").read_text().splitlines()==expected
+          print("RETIREMENT_ROLE_SEPARATION_PASS 6 UNSAT 4 SAT")
+          PY
