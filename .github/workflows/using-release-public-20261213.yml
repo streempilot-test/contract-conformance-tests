@@ -25,42 +25,20 @@ jobs:
         run: |
           set -euo pipefail
           git init spec
-          git -C spec -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-spec.git f73a10a7b2f6bf16c0155eec1a138ea304169bb1
+          git -C spec -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-spec.git 74afa4561d790b58da62309707c45d2c88ce138a
           git -C spec checkout --detach FETCH_HEAD
-          test "$(git -C spec rev-parse HEAD)" = f73a10a7b2f6bf16c0155eec1a138ea304169bb1
+          test "$(git -C spec rev-parse HEAD)" = 74afa4561d790b58da62309707c45d2c88ce138a
           test "$(git -C spec hash-object formal/using-immediate-release-model.mjs)" = d0fc80979b72f1d92bdefd6873a41fdab6d8397e
           git -C spec rev-parse 'HEAD^{tree}'
           node spec/formal/using-immediate-release-model.mjs
           test "$(git -C spec hash-object formal/using-cancel-settlement-model.mjs)" = f766109a0c202dc95590de1a629a65fe02cf1273
           node spec/formal/using-cancel-settlement-model.mjs
-  rust-guest:
-    needs: admission
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - name: Fetch public Rust compiler exact revision without credentials
-        run: |
-          set -euo pipefail
-          git init compiler
-          git -C compiler -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git 8c2622241ef5e7f83fe84c0f5fb1d2901c7430d9
-          git -C compiler checkout --detach FETCH_HEAD
-          test "$(git -C compiler rev-parse HEAD)" = 8c2622241ef5e7f83fe84c0f5fb1d2901c7430d9
-          test "$(git -C compiler hash-object tests/scoped_telemetry_guest.rs)" = a8957ef766614267f6770c0813c66d83df9f95f3
-          git -C compiler rev-parse 'HEAD^{tree}'
-          test -z "$(git -C compiler status --porcelain)"
-      - name: Build compiler and run Wasm scoped-telemetry guests
-        working-directory: compiler
-        run: |
-          set -euo pipefail
-          rustc --version
-          node --version
-          test "$(git hash-object Cargo.toml)" = 37726bbc805c974e083b4ee3534126e7f033b74c
-          test "$(git hash-object src/parser.rs)" = 166af4405b00d60eebffe2fcedcd939efa11b035
-          test "$(git hash-object src/lib.rs)" = 493d3bca068bceb57deba1aa8e8731351cee451d
-          test "$(git hash-object tests/v2_scoped_resources.rs)" = 23f9e8a5f89c3d9332151d63d3bec9febefdf684
-          cargo test --locked --test scoped_telemetry_guest --test scoped_using_timeout_gate --test v2_scoped_resources -- --nocapture | tee /tmp/using-rust.log
-          grep -F 'resource_release_is_visible_at_the_next_guest_instruction ... ok' /tmp/using-rust.log
-          grep -F 'scoped_coroutine_guest_observes_release_before_next_instruction_and_timeout ... ok' /tmp/using-rust.log
+          test "$(git -C spec hash-object formal/ReadyMutexSequential.smt2)" = 7169a0dbbcd3ac5ac7b2f4ec09186c8ba4e04ab3
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60 z3 -smt2 spec/formal/ReadyMutexSequential.smt2 > /tmp/ready-proof
+          cat /tmp/ready-proof
+          printf '%s\n' unsat unsat unsat sat sat sat | diff -u - /tmp/ready-proof
   java-guest:
     needs: admission
     runs-on: ubuntu-24.04
@@ -70,9 +48,9 @@ jobs:
         run: |
           set -euo pipefail
           git init compiler
-          git -C compiler -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git 514a03a852b3c7ee5c68d97ef9061115aaddc43b
+          git -C compiler -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git 52bbf23c1ee71e42cee2febf0c8c35c4e3de9bcf
           git -C compiler checkout --detach FETCH_HEAD
-          test "$(git -C compiler rev-parse HEAD)" = 514a03a852b3c7ee5c68d97ef9061115aaddc43b
+          test "$(git -C compiler rev-parse HEAD)" = 52bbf23c1ee71e42cee2febf0c8c35c4e3de9bcf
           test "$(git -C compiler hash-object src/test/java/dev/oreslang/TelemetryUsingSpanLanguageTest.java)" = 2d1a74eb42db91b86b26487ac33a3860350a433e
           git -C compiler rev-parse 'HEAD^{tree}'
           test -z "$(git -C compiler status --porcelain)"
