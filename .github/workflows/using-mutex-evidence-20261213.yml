@@ -1,0 +1,35 @@
+name: Atto mutex target evidence qualification
+on:
+  push:
+    branches: [ci/using-release-public-20261213]
+    paths: [.github/workflows/using-mutex-evidence-20261213.yml]
+permissions:
+  contents: read
+jobs:
+  admission:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: node --version
+  contract:
+    needs: admission
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact public conformance candidate
+        run: |
+          set -euo pipefail
+          git init conformance
+          git -C conformance -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 6b75e45e9756f1d763051a4018e4e0a74628a490
+          git -C conformance checkout --detach FETCH_HEAD
+          test "$(git -C conformance rev-parse HEAD)" = 6b75e45e9756f1d763051a4018e4e0a74628a490
+          test "$(git -C conformance hash-object contracts/mutex-async-lease-v1.json)" = e0a32cd7b74db32719dc97ed7d02369cce96e001
+          test "$(git -C conformance hash-object tests/mutex-async-lease-guest.mjs)" = 8ff16ecef343b13f1be13ffccff2b96b7ea14f02
+          test "$(git -C conformance hash-object tests/mutex-async-lease-v1.test.mjs)" = 475f9b73a0a469e789df683ef8089c833c47541a
+          git -C conformance rev-parse 'HEAD^{tree}'
+      - name: Run target-only contract integrity tests
+        working-directory: conformance
+        run: |
+          set -euo pipefail
+          node --check tests/mutex-async-lease-guest.mjs
+          node --test tests/mutex-async-lease-v1.test.mjs
+          echo MUTEX_TARGET_CONTRACT_ONLY_PASS
