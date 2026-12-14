@@ -1,0 +1,78 @@
+name: Atto native immediate reuse proof and implementation mutation
+on:
+  push:
+    branches: [ci/using-release-public-20261213]
+    paths: [.github/workflows/using-reuse-proof-20261213.yml]
+permissions:
+  contents: read
+jobs:
+  admission:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: node --version
+  proof:
+    needs: admission
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact public LLVM candidate
+        run: |
+          set -euo pipefail
+          git init src
+          git -C src -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git 5668111069d0fb63ee91141753b67b2a06c87055
+          git -C src checkout --detach FETCH_HEAD
+          test "$(git -C src rev-parse HEAD)" = 5668111069d0fb63ee91141753b67b2a06c87055
+          git -C src log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Replay exact SMT peer interleaving proof and detect broken implementation
+        working-directory: src
+        run: |
+          set -euo pipefail
+          inc=src/main/cpp/oreslang/runtime
+          src=verification/scoped_allocation_immediate_reuse.cpp
+          test "$(git hash-object "$inc/MultiPoolReservationLedgerV1.hpp")" = 88677b213ef1f0fde8b7924d93df7208a49593d5
+          test "$(git hash-object "$inc/MultiPoolScopedAllocationV1.hpp")" = ef24c41f1b1bae1f0f8bae1050bd70ff4cd3257e
+          test "$(git hash-object "$src")" = 8df419c497a4779aa6a1930d904ae56e4b70a351
+          test "$(git hash-object formal/ScopedAllocationPeerInterleave.smt2)" = fbb9a3955ae179e7318dfcbc9405d5b7e41e898d
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          node --input-type=module - <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          import {execFileSync} from 'node:child_process';
+          const s=fs.readFileSync('formal/ScopedAllocationPeerInterleave.smt2','utf8');
+          const solve=t=>execFileSync('z3',['-in'],{input:t,encoding:'utf8',timeout:60000}).trim().split(/\r?\n/);
+          assert.deepEqual(solve(s),[...Array(8).fill('unsat'),...Array(4).fill('sat')]);
+          for(const [old,replacement,q] of [['(<= cost (- cap used))','true',1],['(= op 5) (= phase 4)','(= op 5) (or (= phase 4) (= phase 3))',2],['(ite book (+ used cost) (ite refund','(ite book (+ used cost) (ite (or refund start_free)',3],['(ite choose_a y next_phase)','next_phase',5]]){
+            assert(s.includes(old));
+            const r=solve(s.replace(old,replacement));
+            assert.equal(r.length,12);assert.equal(r[q-1],'sat');
+          }
+          console.log('SCOPED_PEER_PROOF_PASS unsat=8 sat=4 mutations=4');
+          JS
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread -I"$inc" "$src" -o "$RUNNER_TEMP/good"
+          "$RUNNER_TEMP/good" | grep -Fx 'SCOPED_IMMEDIATE_REUSE_PASS normal=256 rollback=256 unwind=256'
+          for mode in early-refund skip-release; do
+            dir="$RUNNER_TEMP/$mode"
+            mkdir "$dir"
+            cp "$inc"/MultiPool*V1.hpp "$dir/"
+            node --input-type=module - "$dir/MultiPoolScopedAllocationV1.hpp" "$mode" <<'JS'
+          import fs from 'node:fs';import assert from 'node:assert/strict';
+          const [p,mode]=process.argv.slice(2);
+          const s=fs.readFileSync(p,'utf8');
+          const free='        for (auto& p : ptrs_) if (p) backing_.release(std::exchange(p, nullptr));\n';
+          const ack='        if (!ledger_.acknowledge_reclaim(*receipt_)) std::terminate();\n';
+          assert.equal(s.split(free).length,2);assert.equal(s.split(ack).length,2);
+          const broken=mode==='early-refund'?s.replace(free,'').replace(ack,ack+free):s.replace(free,'');
+          assert.notEqual(broken,s);fs.writeFileSync(p,broken);
+          JS
+            g++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread -I"$dir" "$src" -o "$dir/bad"
+            ulimit -c 0
+            set +e
+            timeout 15 "$dir/bad" > "$dir/out" 2>&1
+            rc=$?
+            set -e
+            test "$rc" -eq 134
+            echo "ACTUAL_SCOPE_MUTANT_DETECTED:$mode"
+          done
+          git diff --exit-code HEAD --
