@@ -1,0 +1,31 @@
+name: Atto public exact two-delta ready lease proof
+on:
+  push:
+    branches: [ci/using-release-public-20261213]
+    paths: [.github/workflows/using-two-deltas-proof-20261213.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Exact public specification and actual solver
+        run: |
+          set -euo pipefail
+          git init spec
+          git -C spec -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-spec.git c73981658f3d2358237501405a76d0ec0f75188b
+          git -C spec checkout --detach FETCH_HEAD
+          test "$(git -C spec rev-parse HEAD)" = c73981658f3d2358237501405a76d0ec0f75188b
+          test "$(git -C spec hash-object formal/ReadyMutexSequential.smt2)" = a005181688c5ab453f8f516dec0dc1b1effd76c9
+          test "$(git -C spec hash-object formal/using-immediate-release-model.mjs)" = d0fc80979b72f1d92bdefd6873a41fdab6d8397e
+          test "$(git -C spec hash-object formal/using-cancel-settlement-model.mjs)" = f766109a0c202dc95590de1a629a65fe02cf1273
+          git -C spec log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node spec/formal/using-immediate-release-model.mjs
+          node spec/formal/using-cancel-settlement-model.mjs
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60 z3 -smt2 spec/formal/ReadyMutexSequential.smt2 > /tmp/ready-proof
+          cat /tmp/ready-proof
+          printf '%s\n' unsat unsat unsat sat sat sat | diff -u - /tmp/ready-proof
+          echo INDEPENDENT_DELTAS_PROOF_PASS
