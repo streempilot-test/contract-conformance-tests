@@ -1,0 +1,91 @@
+name: Atto immediate release public exact-head qualification
+on:
+  push:
+    branches: [ci/using-release-public-20261213]
+    paths: [.github/workflows/using-release-public-20261213.yml]
+permissions:
+  contents: read
+jobs:
+  admission:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Source-free runner admission
+        run: |
+          set -euo pipefail
+          node --version
+          git --version
+          echo ATTO_SOURCE_FREE_RUNNER_ADMITTED
+  model:
+    needs: admission
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch public specification exact revision without credentials
+        run: |
+          set -euo pipefail
+          git init spec
+          git -C spec -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-spec.git af218a77f9e759c34505abc79196a37572a4e322
+          git -C spec checkout --detach FETCH_HEAD
+          test "$(git -C spec rev-parse HEAD)" = af218a77f9e759c34505abc79196a37572a4e322
+          test "$(git -C spec hash-object formal/using-immediate-release-model.mjs)" = d0fc80979b72f1d92bdefd6873a41fdab6d8397e
+          git -C spec rev-parse 'HEAD^{tree}'
+          node spec/formal/using-immediate-release-model.mjs
+  rust-guest:
+    needs: admission
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Fetch public Rust compiler exact revision without credentials
+        run: |
+          set -euo pipefail
+          git init compiler
+          git -C compiler -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git b08ad906ebc3502ef43838f6903259a6c9c8c81e
+          git -C compiler checkout --detach FETCH_HEAD
+          test "$(git -C compiler rev-parse HEAD)" = b08ad906ebc3502ef43838f6903259a6c9c8c81e
+          test "$(git -C compiler hash-object tests/scoped_telemetry_guest.rs)" = a8957ef766614267f6770c0813c66d83df9f95f3
+          git -C compiler rev-parse 'HEAD^{tree}'
+          test -z "$(git -C compiler status --porcelain)"
+      - name: Build compiler and run Wasm scoped-telemetry guests
+        working-directory: compiler
+        run: |
+          set -euo pipefail
+          rustc --version
+          node --version
+          cargo test --locked --test scoped_telemetry_guest -- --nocapture | tee /tmp/using-rust.log
+          grep -F 'resource_release_is_visible_at_the_next_guest_instruction ... ok' /tmp/using-rust.log
+  java-guest:
+    needs: admission
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Fetch public Java compiler exact revision without credentials
+        run: |
+          set -euo pipefail
+          git init compiler
+          git -C compiler -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git 431075e7dc28aacd3cae1e5fcf4d7d27c3f274f5
+          git -C compiler checkout --detach FETCH_HEAD
+          test "$(git -C compiler rev-parse HEAD)" = 431075e7dc28aacd3cae1e5fcf4d7d27c3f274f5
+          test "$(git -C compiler hash-object src/test/java/dev/oreslang/TelemetryUsingSpanLanguageTest.java)" = 2d1a74eb42db91b86b26487ac33a3860350a433e
+          git -C compiler rev-parse 'HEAD^{tree}'
+          test -z "$(git -C compiler status --porcelain)"
+      - name: Provision Java 25
+        uses: graalvm/setup-graalvm@v1
+        with:
+          java-version: '25'
+          distribution: graalvm
+          github-token: ''
+      - name: Build compiler and run actual Graal guest tests
+        working-directory: compiler
+        run: |
+          set -euo pipefail
+          java -version
+          mvn -B -ntp -DfailIfNoTests=true -Dtest=TelemetryUsingSpanLanguageTest test
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          root = ET.parse('target/surefire-reports/TEST-dev.oreslang.TelemetryUsingSpanLanguageTest.xml').getroot()
+          cases = [c for c in root.findall('testcase') if c.get('name') == 'closesEachScopeBeforeTheNextGuestOutputEvenWithContextStillOpen']
+          assert len(cases) == 1 and not any(cases[0].find(tag) is not None for tag in ('failure','error','skipped'))
+          assert int(root.get('tests')) > 0 and all(int(root.get(k, '0')) == 0 for k in ('errors','failures','skipped'))
+          print('ATTO_IMMEDIATE_RELEASE_JAVA_GUEST_PASS')
+          PY
