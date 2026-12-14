@@ -1,0 +1,72 @@
+name: Atto exact public native scope release boundary
+on:
+  push:
+    branches: [ci/using-release-public-20261213]
+    paths: [.github/workflows/using-native-boundary-20261213.yml]
+permissions:
+  contents: read
+jobs:
+  admission:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: |
+          set -euo pipefail
+          git --version
+          echo SOURCE_FREE_NATIVE_ADMISSION
+  forge:
+    needs: admission
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Fetch exact public Forge candidate
+        run: |
+          set -euo pipefail
+          git init src
+          git -C src -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.forge.git a79446c9070c1e289d5c383893e94ad1463a00fd
+          git -C src checkout --detach FETCH_HEAD
+          test "$(git -C src rev-parse HEAD)" = a79446c9070c1e289d5c383893e94ad1463a00fd
+          test "$(git -C src hash-object tests/scalar_telemetry_runtime.cpp)" = d6afa19f9733e762348fbe5f5898a0190d1a8a95
+          test "$(git -C src hash-object tests/scalar_guest.cmake)" = 248ce73bbcaef8577ae84b13105974a2e547a802
+          git -C src rev-parse 'HEAD^{tree}'
+          git -C src diff --exit-code
+      - name: Compile actual Forge scalar frontend and execute generated native guest
+        working-directory: src
+        run: |
+          set -euo pipefail
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake --build build --target forge_scalar -j2
+          build/forge_scalar fixtures/scalar-v1/scoped-release-boundary.atto -o build/boundary.cpp
+          for opt in 0 2; do
+            c++ -std=c++20 -Wall -Wextra -Werror "-O$opt" -Iinclude build/boundary.cpp tests/scalar_telemetry_runtime.cpp -o "build/boundary-$opt"
+            ATTO_TEST_SCOPE_COUNT=4 ATTO_TEST_BOUNDARY_ORDER=1 "build/boundary-$opt" > build/boundary.stdout
+            test "$(cat build/boundary.stdout)" = 42
+          done
+          echo FORGE_NATIVE_SCOPE_RELEASE_BOUNDARY_PASS_O0_O2
+  llvm:
+    needs: admission
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Fetch exact public LLVM candidate
+        run: |
+          set -euo pipefail
+          git init src
+          git -C src -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git f552d0a9d56a2bb41bd4b840b461951834bcec2f
+          git -C src checkout --detach FETCH_HEAD
+          test "$(git -C src rev-parse HEAD)" = f552d0a9d56a2bb41bd4b840b461951834bcec2f
+          test "$(git -C src hash-object tests/native_telemetry_using_aot.sh)" = a61552f58fccc024db46ea85db1e1eada4bc6fb1
+          git -C src rev-parse 'HEAD^{tree}'
+          git -C src diff --exit-code
+      - name: Install LLVM and Clang 19
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y llvm-19-dev clang-19
+      - name: Build LLVM source compiler and run native scoped guest checks
+        working-directory: src
+        run: |
+          set -euo pipefail
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR="$(llvm-config-19 --cmakedir)" -DBUILD_TESTING=ON
+          cmake --build build --target oreslang-llvmc -j2
+          bash tests/native_telemetry_using_aot.sh "$PWD/build/oreslang-llvmc" "$(command -v clang-19)" "$PWD" | tee /tmp/llvm-using.log
+          grep -Fx 'LLVM_NATIVE_SCOPE_RELEASE_BOUNDARY_PASS:O0:O2' /tmp/llvm-using.log
