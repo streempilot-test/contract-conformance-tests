@@ -19,11 +19,11 @@ jobs:
         run: |
           set -euo pipefail
           git init src
-          git -C src -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git 0158b81594602caf5dc131ead2cc510b71a175fb
+          git -C src -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git a48f1f665b2902ba285bffb38862a4942296df6b
           git -C src checkout --detach FETCH_HEAD
-          test "$(git -C src rev-parse HEAD)" = 0158b81594602caf5dc131ead2cc510b71a175fb
+          test "$(git -C src rev-parse HEAD)" = a48f1f665b2902ba285bffb38862a4942296df6b
           git -C src log -1 --format='SOURCE_HEAD_TREE %H %T'
-          test "$(git -C src hash-object src/mutex_fast_guest.rs)" = 589b160e06b2720845d1fd0b23d28ef4f85efd9c
+          test "$(git -C src hash-object src/mutex_fast_guest.rs)" = ca67218faf296065689568bf29db483460e747f1
           test "$(git -C src hash-object tests/mutex_fast_guest_execution.mjs)" = ce0d21b35ce0c11f05d6a5d3d85d4e757765ede1
           test "$(git -C src hash-object tests/mutex_using_preview_gate.rs)" = 6778c7a8dd482243918b312f404f6aeec437c020
       - name: Build real compiler and run ready-only mutex tests
@@ -32,7 +32,7 @@ jobs:
           set -euo pipefail
           cargo test --locked --test mutex_fast_guest_profile --test mutex_using_preview_gate
           cargo build --locked --release --bin attoc
-          ATTOC_BIN="$PWD/target/release/attoc" ATTO_SOURCE_SHA=0158b81594602caf5dc131ead2cc510b71a175fb ATTO_RECEIPT_PATH="$RUNNER_TEMP/mutex.json" node tests/mutex_fast_guest_execution.mjs
+          ATTOC_BIN="$PWD/target/release/attoc" ATTO_SOURCE_SHA=a48f1f665b2902ba285bffb38862a4942296df6b ATTO_RECEIPT_PATH="$RUNNER_TEMP/mutex.json" node tests/mutex_fast_guest_execution.mjs
           node --input-type=module - "$RUNNER_TEMP/mutex.json" <<'JS'
           import fs from 'node:fs';import assert from 'node:assert/strict';
           const r=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
