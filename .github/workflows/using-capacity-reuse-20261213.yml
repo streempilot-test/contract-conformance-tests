@@ -62,9 +62,9 @@ jobs:
         run: |
           set -euo pipefail
           git init src
-          git -C src -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git 45591fea9b0545aa8113f795e521929367076548
+          git -C src -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git 8019d5a970deb6a6637433ca229e644aa9917f45
           git -C src checkout --detach FETCH_HEAD
-          test "$(git -C src rev-parse HEAD)" = 45591fea9b0545aa8113f795e521929367076548
+          test "$(git -C src rev-parse HEAD)" = 8019d5a970deb6a6637433ca229e644aa9917f45
           git -C src log -1 --format='SOURCE_HEAD_TREE %H %T'
           git -C src diff --exit-code HEAD --
       - uses: graalvm/setup-graalvm@v1
