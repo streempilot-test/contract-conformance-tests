@@ -40,9 +40,9 @@ jobs:
         run: |
           set -euo pipefail
           git init compiler
-          git -C compiler -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git 6f0caf50db4c96f40e84314fa8bee91757568093
+          git -C compiler -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git 58c84a3f6e751f86b41640c56248b7cff011f2e6
           git -C compiler checkout --detach FETCH_HEAD
-          test "$(git -C compiler rev-parse HEAD)" = 6f0caf50db4c96f40e84314fa8bee91757568093
+          test "$(git -C compiler rev-parse HEAD)" = 58c84a3f6e751f86b41640c56248b7cff011f2e6
           test "$(git -C compiler hash-object tests/scoped_telemetry_guest.rs)" = a8957ef766614267f6770c0813c66d83df9f95f3
           git -C compiler rev-parse 'HEAD^{tree}'
           test -z "$(git -C compiler status --porcelain)"
@@ -52,8 +52,8 @@ jobs:
           set -euo pipefail
           rustc --version
           node --version
-          test "$(git hash-object Cargo.toml)" = df68cdd3b8af8fa28594c0ae670709ba30a6c41e
-          test "$(git hash-object src/parser.rs)" = c1b2f5d6b72618cfb085ae8fa020bda80f98b2b6
+          test "$(git hash-object Cargo.toml)" = 1565c409a59bee63e6291409e6d0735d09359825
+          test "$(git hash-object src/parser.rs)" = 166af4405b00d60eebffe2fcedcd939efa11b035
           test "$(git hash-object src/lib.rs)" = 493d3bca068bceb57deba1aa8e8731351cee451d
           test "$(git hash-object tests/v2_scoped_resources.rs)" = 23f9e8a5f89c3d9332151d63d3bec9febefdf684
           cargo test --locked --test scoped_telemetry_guest --test scoped_using_timeout_gate --test v2_scoped_resources -- --nocapture | tee /tmp/using-rust.log
@@ -68,9 +68,9 @@ jobs:
         run: |
           set -euo pipefail
           git init compiler
-          git -C compiler -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git 431075e7dc28aacd3cae1e5fcf4d7d27c3f274f5
+          git -C compiler -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git 8c954e6b7191660a5a38c2e6413fd3374689e72f
           git -C compiler checkout --detach FETCH_HEAD
-          test "$(git -C compiler rev-parse HEAD)" = 431075e7dc28aacd3cae1e5fcf4d7d27c3f274f5
+          test "$(git -C compiler rev-parse HEAD)" = 8c954e6b7191660a5a38c2e6413fd3374689e72f
           test "$(git -C compiler hash-object src/test/java/dev/oreslang/TelemetryUsingSpanLanguageTest.java)" = 2d1a74eb42db91b86b26487ac33a3860350a433e
           git -C compiler rev-parse 'HEAD^{tree}'
           test -z "$(git -C compiler status --porcelain)"
