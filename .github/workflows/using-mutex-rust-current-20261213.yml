@@ -14,9 +14,9 @@ jobs:
         run: |
           set -euo pipefail
           git init src
-          git -C src -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git 3154cb49659f46f21dd19ad79ec9654eb268b5ea
+          git -C src -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git d1d75ad22860390da2e46e6b50efdd0fe309826b
           git -C src checkout --detach FETCH_HEAD
-          test "$(git -C src rev-parse HEAD)" = 3154cb49659f46f21dd19ad79ec9654eb268b5ea
+          test "$(git -C src rev-parse HEAD)" = d1d75ad22860390da2e46e6b50efdd0fe309826b
           git -C src log -1 --format='SOURCE_HEAD_TREE %H %T'
       - name: Compiler and actual guest qualification
         working-directory: src
@@ -24,14 +24,15 @@ jobs:
           set -euo pipefail
           test "$(git hash-object src/mutex_fast_guest.rs)" = 77f7461be8a87f7c16c04d42d3e65dd5f2019694
           test "$(git hash-object src/mutex_lease_hir_v1.rs)" = 24f595eff931ab462188b8c19e407cac48f640d5
-          test "$(git hash-object src/lib.rs)" = 828fdc183b7085c8ad2c4b365a591b0938075ebe
+          test "$(git hash-object src/lib.rs)" = 9a95bbd152415fe68fe256b50e98ffbf5538ec5f
           test "$(git hash-object tests/mutex_fast_guest_execution.mjs)" = ce0d21b35ce0c11f05d6a5d3d85d4e757765ede1
           test "$(git hash-object Cargo.toml)" = 03efa4ada94b673efc77e2dd338379bbe33eba96
+          test "$(git hash-object tests/mutex_fast_guest_profile.rs)" = 1e6845bf5bd108f9df6f636b236c6957213b30ae
           cargo test --locked --test mutex_fast_guest_profile --test mutex_using_preview_gate
           cargo test --locked --lib mutex_lease_hir_v1
           cargo test --locked --test scoped_telemetry_guest --test scoped_using_timeout_gate --test v2_scoped_resources
           cargo build --locked --release --bin attoc
-          ATTOC_BIN="$PWD/target/release/attoc" ATTO_SOURCE_SHA=3154cb49659f46f21dd19ad79ec9654eb268b5ea ATTO_RECEIPT_PATH="$RUNNER_TEMP/mutex.json" node tests/mutex_fast_guest_execution.mjs
+          ATTOC_BIN="$PWD/target/release/attoc" ATTO_SOURCE_SHA=d1d75ad22860390da2e46e6b50efdd0fe309826b ATTO_RECEIPT_PATH="$RUNNER_TEMP/mutex.json" node tests/mutex_fast_guest_execution.mjs
           node --input-type=module - "$RUNNER_TEMP/mutex.json" <<'JS'
           import fs from 'node:fs';import assert from 'node:assert/strict';
           const r=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
