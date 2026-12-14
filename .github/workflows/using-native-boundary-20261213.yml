@@ -22,9 +22,9 @@ jobs:
         run: |
           set -euo pipefail
           git init src
-          git -C src -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.forge.git a79446c9070c1e289d5c383893e94ad1463a00fd
+          git -C src -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.forge.git 4a44440909e586c6cf5b70ad5637486fb8427254
           git -C src checkout --detach FETCH_HEAD
-          test "$(git -C src rev-parse HEAD)" = a79446c9070c1e289d5c383893e94ad1463a00fd
+          test "$(git -C src rev-parse HEAD)" = 4a44440909e586c6cf5b70ad5637486fb8427254
           test "$(git -C src hash-object tests/scalar_telemetry_runtime.cpp)" = d6afa19f9733e762348fbe5f5898a0190d1a8a95
           test "$(git -C src hash-object tests/scalar_guest.cmake)" = 248ce73bbcaef8577ae84b13105974a2e547a802
           git -C src rev-parse 'HEAD^{tree}'
@@ -51,10 +51,10 @@ jobs:
         run: |
           set -euo pipefail
           git init src
-          git -C src -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git f552d0a9d56a2bb41bd4b840b461951834bcec2f
+          git -C src -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git 8fe73a1fd858b4814962a7e72740fd3222ae5254
           git -C src checkout --detach FETCH_HEAD
-          test "$(git -C src rev-parse HEAD)" = f552d0a9d56a2bb41bd4b840b461951834bcec2f
-          test "$(git -C src hash-object tests/native_telemetry_using_aot.sh)" = a61552f58fccc024db46ea85db1e1eada4bc6fb1
+          test "$(git -C src rev-parse HEAD)" = 8fe73a1fd858b4814962a7e72740fd3222ae5254
+          test "$(git -C src hash-object tests/native_telemetry_using_aot.sh)" = 01bbda6575e214cf5bc3b131e85d05e9b14125b8
           git -C src rev-parse 'HEAD^{tree}'
           git -C src diff --exit-code
       - name: Install LLVM and Clang 19
