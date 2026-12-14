@@ -40,9 +40,9 @@ jobs:
         run: |
           set -euo pipefail
           git init compiler
-          git -C compiler -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git b08ad906ebc3502ef43838f6903259a6c9c8c81e
+          git -C compiler -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git 84eb4ff0df616fdf605e92d3ccac73c0604fdf08
           git -C compiler checkout --detach FETCH_HEAD
-          test "$(git -C compiler rev-parse HEAD)" = b08ad906ebc3502ef43838f6903259a6c9c8c81e
+          test "$(git -C compiler rev-parse HEAD)" = 84eb4ff0df616fdf605e92d3ccac73c0604fdf08
           test "$(git -C compiler hash-object tests/scoped_telemetry_guest.rs)" = a8957ef766614267f6770c0813c66d83df9f95f3
           git -C compiler rev-parse 'HEAD^{tree}'
           test -z "$(git -C compiler status --porcelain)"
@@ -52,6 +52,7 @@ jobs:
           set -euo pipefail
           rustc --version
           node --version
+          test "$(git hash-object Cargo.toml)" = ce3105452bbe7827c6994a32ab621deaa9fe0725
           cargo test --locked --test scoped_telemetry_guest -- --nocapture | tee /tmp/using-rust.log
           grep -F 'resource_release_is_visible_at_the_next_guest_instruction ... ok' /tmp/using-rust.log
   java-guest:
