@@ -1,0 +1,129 @@
+name: Atto public exact-host scope capacity reuse
+on:
+  push:
+    branches: [ci/using-release-public-20261213]
+    paths: [.github/workflows/using-capacity-reuse-20261213.yml]
+permissions:
+  contents: read
+jobs:
+  admission:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: git --version
+  native:
+    needs: admission
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.llvm
+            head: 5668111069d0fb63ee91141753b67b2a06c87055
+            inc: src/main/cpp/oreslang/runtime
+          - repo: atto-source.forge
+            head: 2d4992b39c870d14e8bcd21e1418947e8eb21bc2
+            inc: runtime
+    steps:
+      - name: Exact public source checkout
+        env:
+          REPO: ${{ matrix.repo }}
+          HEAD_SHA: ${{ matrix.head }}
+        run: |
+          set -euo pipefail
+          git init src
+          git -C src -c credential.helper= fetch --depth=1 "https://github.com/atto-lang/$REPO.git" "$HEAD_SHA"
+          git -C src checkout --detach FETCH_HEAD
+          test "$(git -C src rev-parse HEAD)" = "$HEAD_SHA"
+          git -C src log -1 --format='SOURCE_HEAD_TREE %H %T'
+          git -C src diff --exit-code HEAD --
+      - name: Actual native malloc/free and full-capacity reuse
+        working-directory: src
+        env:
+          inc: ${{ matrix.inc }}
+        run: |
+          set -euo pipefail
+          src=verification/scoped_allocation_immediate_reuse.cpp
+          test "$(git hash-object "$inc/MultiPoolReservationLedgerV1.hpp")" = 88677b213ef1f0fde8b7924d93df7208a49593d5
+          test "$(git hash-object "$inc/MultiPoolScopedAllocationV1.hpp")" = ef24c41f1b1bae1f0f8bae1050bd70ff4cd3257e
+          test "$(git hash-object "$src")" = 8df419c497a4779aa6a1930d904ae56e4b70a351
+          for opt in 0 2; do
+            g++ -std=c++20 "-O$opt" -Wall -Wextra -Werror -pthread -I"$inc" "$src" -o "$RUNNER_TEMP/reuse"
+            "$RUNNER_TEMP/reuse" | grep -Fx 'SCOPED_IMMEDIATE_REUSE_PASS normal=256 rollback=256 unwind=256'
+          done
+          clang++ -std=c++20 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Wextra -Werror -pthread -I"$inc" "$src" -o "$RUNNER_TEMP/reuse-san"
+          ASAN_OPTIONS=detect_leaks=1 "$RUNNER_TEMP/reuse-san" | grep -Fx 'SCOPED_IMMEDIATE_REUSE_PASS normal=256 rollback=256 unwind=256'
+  java:
+    needs: admission
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Exact public Java checkout
+        run: |
+          set -euo pipefail
+          git init src
+          git -C src -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git 45591fea9b0545aa8113f795e521929367076548
+          git -C src checkout --detach FETCH_HEAD
+          test "$(git -C src rev-parse HEAD)" = 45591fea9b0545aa8113f795e521929367076548
+          git -C src log -1 --format='SOURCE_HEAD_TREE %H %T'
+          git -C src diff --exit-code HEAD --
+      - uses: graalvm/setup-graalvm@v1
+        with:
+          java-version: '25'
+          distribution: graalvm
+          github-token: ''
+      - name: Execute Java runtime mutex and native backing
+        working-directory: src
+        run: |
+          set -euo pipefail
+          test "$(git hash-object src/test/java/dev/oreslang/runtime/TwoTaskMutexRetirementTest.java)" = cdff039e63aecef89a818ace4077dff6c8e1ec2b
+          test "$(git hash-object verification/scoped-multi-pool/ScopedAllocationCheck.java)" = 237a114db80d7eca18d14ff5c93bbcea769019a9
+          test "$(git hash-object src/main/java/dev/oreslang/runtime/OresMutex.java)" = 9ec7b00df5d5787dd8b0d450ec73b37085017740
+          mvn -B -ntp -Dtest=TwoTaskMutexRetirementTest -Dsurefire.failIfNoSpecifiedTests=true test
+          python3 - <<'PY'
+          import xml.etree.ElementTree as E
+          r=E.parse('target/surefire-reports/TEST-dev.oreslang.runtime.TwoTaskMutexRetirementTest.xml').getroot()
+          assert int(r.get('tests')) >= 2
+          assert all(int(r.get(k,'0'))==0 for k in ('failures','errors','skipped'))
+          assert any(c.get('name')=='immediateSameFrameReuseLocalAndShared' for c in r.findall('testcase'))
+          print('ACTUAL_MUTEX_IMMEDIATE_REUSE_PASS')
+          PY
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP/classes" src/main/java/dev/atto/runtime/memory/MultiPool{ReservationLedger,ScopedAllocation}V1.java verification/scoped-multi-pool/ScopedAllocationCheck.java
+          for mode in tiered interpreted; do
+            flags=()
+            if [ "$mode" = interpreted ]; then flags=(-Xint); fi
+            java "${flags[@]}" -cp "$RUNNER_TEMP/classes" dev.atto.runtime.memory.ScopedAllocationCheck | tee "$RUNNER_TEMP/$mode.out"
+            grep -Fx 'JAVA_SCOPED_IMMEDIATE_REUSE_PASS rounds=256' "$RUNNER_TEMP/$mode.out"
+            grep -Fx 'JAVA_SCOPED_ALLOC_PASS cases=756 success=432 rollback=324' "$RUNNER_TEMP/$mode.out"
+          done
+  net:
+    needs: admission
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Exact public .NET checkout
+        run: |
+          set -euo pipefail
+          git init src
+          git -C src -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.net.git d8b75b4f1090aa52b32c422e219e730e9ee802df
+          git -C src checkout --detach FETCH_HEAD
+          test "$(git -C src rev-parse HEAD)" = d8b75b4f1090aa52b32c422e219e730e9ee802df
+          git -C src log -1 --format='SOURCE_HEAD_TREE %H %T'
+          git -C src diff --exit-code HEAD --
+      - name: Actual .NET native memory and NativeAOT
+        working-directory: src
+        run: |
+          set -euo pipefail
+          test "$(git hash-object verification/ScopedMultiPoolAllocation/Program.cs)" = 7645b3e2726433901e167d804a1a222263ce7f37
+          test "$(git hash-object runtime/Ores.Net.Runtime/MultiPoolScopedAllocationV1.cs)" = f621f17901f8f2e268ccf3ae7cd8091b8163b656
+          d=verification/ScopedMultiPoolAllocation
+          dotnet --info
+          for mode in Debug Release; do
+            dotnet build "$d/ScopedMultiPoolAllocation.csproj" -c "$mode" --nologo
+            dotnet "$d/bin/$mode/net8.0/ScopedMultiPoolAllocation.dll" | tee "$RUNNER_TEMP/$mode.out"
+            grep -Fx 'NET_SCOPED_IMMEDIATE_REUSE_PASS rounds=256' "$RUNNER_TEMP/$mode.out"
+          done
+          dotnet publish "$d/ScopedMultiPoolAllocation.csproj" -c Release -r linux-x64 --self-contained true -p:PublishAot=true -o "$RUNNER_TEMP/native"
+          file "$RUNNER_TEMP/native/ScopedMultiPoolAllocation" | grep -F 'ELF 64-bit'
+          "$RUNNER_TEMP/native/ScopedMultiPoolAllocation" | tee "$RUNNER_TEMP/native.out"
+          grep -Fx 'NET_SCOPED_IMMEDIATE_REUSE_PASS rounds=256' "$RUNNER_TEMP/native.out"
