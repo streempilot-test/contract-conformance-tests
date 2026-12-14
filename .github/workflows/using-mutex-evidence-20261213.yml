@@ -19,12 +19,13 @@ jobs:
         run: |
           set -euo pipefail
           git init conformance
-          git -C conformance -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 6b75e45e9756f1d763051a4018e4e0a74628a490
+          git -C conformance -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 4018aa8ee26bbe0d44f7a4ae831508b346b43a6d
           git -C conformance checkout --detach FETCH_HEAD
-          test "$(git -C conformance rev-parse HEAD)" = 6b75e45e9756f1d763051a4018e4e0a74628a490
+          test "$(git -C conformance rev-parse HEAD)" = 4018aa8ee26bbe0d44f7a4ae831508b346b43a6d
           test "$(git -C conformance hash-object contracts/mutex-async-lease-v1.json)" = e0a32cd7b74db32719dc97ed7d02369cce96e001
           test "$(git -C conformance hash-object tests/mutex-async-lease-guest.mjs)" = 8ff16ecef343b13f1be13ffccff2b96b7ea14f02
           test "$(git -C conformance hash-object tests/mutex-async-lease-v1.test.mjs)" = 475f9b73a0a469e789df683ef8089c833c47541a
+          test "$(git -C conformance hash-object fixtures/mutex-async-lease-v1/same-frame-reacquire.atto)" = 2e83ef2f401ffc462b8e3d7f247c4838c864cd91
           git -C conformance rev-parse 'HEAD^{tree}'
       - name: Run target-only contract integrity tests
         working-directory: conformance
